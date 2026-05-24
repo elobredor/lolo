@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>rescaPET — prototipo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"/>
+<style>
+  html, body { margin: 0; padding: 0; background: #f0eee9; font-family: 'Nunito', system-ui, sans-serif; overscroll-behavior:none; }
+  #root { width: 100vw; height: 100vh; }
+  *::-webkit-scrollbar { width: 0; height: 0; }
+  * { scrollbar-width: none; }
+  @keyframes rpPulse {
+    0% { transform: translateX(-50%) scale(0.9); opacity: 0.6; }
+    100% { transform: translateX(-50%) scale(2.2); opacity: 0; }
+  }
+  @keyframes rpBlink {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  @keyframes rpWiggle {
+    0%,100% { transform: rotate(0deg); }
+    92% { transform: rotate(0deg); }
+    94% { transform: rotate(-8deg); }
+    96% { transform: rotate(8deg); }
+    98% { transform: rotate(-4deg); }
+  }
+</style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <script type="text/babel" src="frames/android-frame.jsx"></script>
+  <script type="text/babel" src="frames/design-canvas.jsx"></script>
+  <script type="text/babel" src="src/theme.jsx"></script>
+  <script type="text/babel" src="src/data.jsx"></script>
+  <script type="text/babel" src="src/ui.jsx"></script>
+  <script type="text/babel" src="src/screen-map.jsx"></script>
+  <script type="text/babel" src="src/screen-detail.jsx"></script>
+  <script type="text/babel" src="src/screens-more.jsx"></script>
+  <script type="text/babel" src="src/app.jsx"></script>
+
+  <script type="text/babel" data-presets="env,react">
+    const { useState } = React;
+
+    // Phone frame sin status bar / app bar / nav bar (la app tiene su propia navegación)
+    function Phone({ theme }) {
+      return (
+        <div style={{
+          width: 390, height: 810, borderRadius: 44, overflow: 'hidden',
+          background: theme.bg,
+          border: `10px solid #1a1a22`,
+          boxShadow: '0 40px 80px rgba(0,0,0,0.3), 0 10px 30px rgba(0,0,0,0.15)',
+          position:'relative',
+        }}>
+          {/* Dynamic island */}
+          <div style={{
+            position:'absolute', top:10, left:'50%', transform:'translateX(-50%)',
+            width:100, height:26, borderRadius:13, background:'#1a1a22', zIndex:50,
+          }}/>
+          {/* Status bar */}
+          <div style={{
+            position:'absolute', top:0, left:0, right:0, height:44, zIndex:40,
+            display:'flex', alignItems:'center', justifyContent:'space-between',
+            padding:'0 24px', color: theme.text, fontFamily: theme.fontHead, fontSize:13, fontWeight:800,
+          }}>
+            <span>9:41</span>
+            <span style={{display:'flex', gap:5, alignItems:'center'}}>
+              <svg width="16" height="11" viewBox="0 0 16 11"><rect x="0" y="8" width="3" height="3" fill="currentColor"/><rect x="4.5" y="6" width="3" height="5" fill="currentColor"/><rect x="9" y="3" width="3" height="8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" fill="currentColor"/></svg>
+              <svg width="14" height="10" viewBox="0 0 14 10"><path d="M7 2.5C8.9 2.5 10.6 3.2 12 4.4L13.4 3C11.7 1.4 9.4.5 7 .5S2.3 1.4.6 3L2 4.4C3.4 3.2 5.1 2.5 7 2.5zM7 5.5c1 0 2 .4 2.7 1.1l1.4-1.4C10 4.1 8.5 3.5 7 3.5s-3 .6-4.1 1.7l1.4 1.4C5 5.9 6 5.5 7 5.5zM7 8.5l2-2c-.5-.5-1.2-.8-2-.8s-1.5.3-2 .8l2 2z" fill="currentColor"/></svg>
+              <svg width="24" height="11" viewBox="0 0 24 11"><rect x="0" y="0" width="21" height="11" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.5"/><rect x="2" y="2" width="15" height="7" rx="1.2" fill="currentColor"/><rect x="22" y="3" width="1" height="5" rx="0.5" fill="currentColor" opacity="0.5"/></svg>
+            </span>
+          </div>
+          <div style={{position:'absolute', inset:0, paddingTop:44}}>
+            <RPApp theme={theme}/>
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      return (
+        <DesignCanvas>
+          <DCSection id="overview" title="rescaPET" subtitle="Plataforma de rescate colaborativo · Android · 3 variantes visuales del mismo flujo">
+            <DCArtboard id="variant-a" label="A · Pop — cálido amarillo" width={430} height={850}>
+              <div style={{width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', padding:20, boxSizing:'border-box', background:'#FFE89D'}}>
+                <Phone theme={RP_THEMES.A}/>
+              </div>
+            </DCArtboard>
+            <DCArtboard id="variant-b" label="B · Claro — blanco + azul" width={430} height={850}>
+              <div style={{width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', padding:20, boxSizing:'border-box', background:'#E9EFFA'}}>
+                <Phone theme={RP_THEMES.B}/>
+              </div>
+            </DCArtboard>
+            <DCArtboard id="variant-c" label="C · Nocturno — dark mode" width={430} height={850}>
+              <div style={{width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center', padding:20, boxSizing:'border-box', background:'#05091A'}}>
+                <Phone theme={RP_THEMES.C}/>
+              </div>
+            </DCArtboard>
+          </DCSection>
+
+          <DCPostIt top={20} left={60} rotate={-3} width={260}>
+            <b>rescaPET</b> · prototipo clickeable.<br/>
+            Toca los pins del mapa, abre "Detalles", usa el botón rojo para reportar, navega tabs abajo.<br/>
+            Cada variante es la misma app con tema distinto.
+          </DCPostIt>
+        </DesignCanvas>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>

@@ -1,0 +1,1139 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Lolo · Pasos de implementación pantalla a pantalla</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #FFF4E0;
+    --surface:   #FFFFFF;
+    --soft:      #FFE9C2;
+    --softer:    #FAEDD2;
+    --deep:      #3C2A19;
+    --text:      #2A1E14;
+    --textSoft:  #7A6650;
+    --primary:   #E08A2E;
+    --primaryDeep:#B5651D;
+    --accent:    #F4B400;
+    --danger:    #E84545;
+    --success:   #2BB673;
+    --border:    #F0DEB8;
+    --shadow:    0 10px 30px rgba(180,100,30,0.10);
+    --shadowSm:  0 4px 14px rgba(180,100,30,0.08);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin:0; padding:0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Nunito', system-ui, sans-serif;
+    font-weight: 600;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .container { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+  code, .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; font-weight: 600; }
+
+  /* ─── HERO ───────────────────────────────── */
+  .hero {
+    padding: 80px 0 60px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::before {
+    content: '';
+    position: absolute; top: -40%; left: 50%;
+    transform: translateX(-50%);
+    width: 900px; height: 900px;
+    background: radial-gradient(circle, rgba(244,184,90,0.25), rgba(244,184,90,0) 60%);
+    pointer-events: none;
+  }
+  .hero-logo {
+    display: inline-flex; align-items: center; gap: 14px;
+    padding: 10px 22px 10px 14px;
+    border-radius: 99px;
+    background: var(--surface);
+    box-shadow: var(--shadowSm);
+    margin-bottom: 28px;
+    position: relative;
+  }
+  .hero h1 {
+    font-family: 'Nunito'; font-weight: 900;
+    font-size: clamp(36px, 6vw, 64px); letter-spacing: -1.5px;
+    margin: 0 0 18px; line-height: 1.05;
+    position: relative;
+  }
+  .hero p {
+    font-size: 18px; color: var(--textSoft);
+    max-width: 640px; margin: 0 auto;
+    position: relative;
+  }
+  .hero-meta {
+    display: inline-flex; gap: 10px; flex-wrap: wrap; justify-content: center;
+    margin-top: 28px; position: relative;
+  }
+  .meta-chip {
+    padding: 6px 14px; border-radius: 99px;
+    background: var(--surface); box-shadow: var(--shadowSm);
+    font-size: 12.5px; font-weight: 800; color: var(--text);
+    display: inline-flex; align-items: center; gap: 7px;
+  }
+  .meta-chip span.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+
+  /* ─── INDEX ──────────────────────────────── */
+  .index {
+    background: var(--surface);
+    border-radius: 28px;
+    padding: 28px 28px 14px;
+    margin: 40px auto 60px;
+    box-shadow: var(--shadow);
+    max-width: 920px;
+  }
+  .index h2 {
+    font-size: 13px; font-weight: 900; letter-spacing: 0.8px;
+    text-transform: uppercase; color: var(--textSoft);
+    margin: 0 0 18px;
+  }
+  .index-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
+  .index a {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 4px; text-decoration: none;
+    color: var(--text);
+    border-bottom: 1px solid var(--softer);
+    font-weight: 800;
+    transition: background 0.15s;
+  }
+  .index a:hover { background: var(--bg); }
+  .index a:last-child { border-bottom: none; }
+  .index .num {
+    width: 28px; height: 28px; border-radius: 14px;
+    background: var(--soft); color: var(--primaryDeep);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 900;
+  }
+
+  /* ─── SCREEN BLOCK ───────────────────────── */
+  .screen {
+    margin: 80px 0;
+    scroll-margin-top: 20px;
+  }
+  .screen-header {
+    display: flex; align-items: center; gap: 18px;
+    margin-bottom: 28px;
+  }
+  .screen-num {
+    width: 64px; height: 64px; border-radius: 32px;
+    background: var(--primary); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Nunito'; font-weight: 900; font-size: 26px;
+    box-shadow: 0 8px 18px rgba(224,138,46,0.45);
+    flex-shrink: 0;
+  }
+  .screen-title { flex: 1; }
+  .screen-title .kicker {
+    font-size: 12px; font-weight: 900; letter-spacing: 0.8px;
+    text-transform: uppercase; color: var(--primaryDeep);
+    margin-bottom: 4px;
+  }
+  .screen-title h2 {
+    margin: 0; font-family: 'Nunito'; font-weight: 900;
+    font-size: 34px; letter-spacing: -0.8px; line-height: 1.1;
+  }
+
+  .screen-body {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 40px;
+    align-items: start;
+  }
+  @media (max-width: 880px) {
+    .screen-body { grid-template-columns: 1fr; }
+    .mockup { justify-self: center; }
+  }
+
+  /* ─── MOCKUP (phone) ─────────────────────── */
+  .mockup {
+    position: sticky; top: 28px;
+    width: 340px;
+    border-radius: 38px;
+    background: #1a1a22;
+    padding: 10px;
+    box-shadow: 0 30px 60px rgba(80,40,10,0.20), 0 8px 18px rgba(80,40,10,0.10);
+  }
+  .mockup-screen {
+    width: 100%; height: 700px;
+    border-radius: 30px; overflow: hidden;
+    position: relative;
+    background: var(--bg);
+  }
+  .mockup-dynamic {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    width: 80px; height: 22px; border-radius: 11px;
+    background: #1a1a22; z-index: 50;
+  }
+
+  /* ─── STEP LIST ──────────────────────────── */
+  .lead {
+    font-size: 17px; color: var(--text);
+    margin: 0 0 26px; line-height: 1.55;
+  }
+  .lead b { color: var(--primaryDeep); }
+
+  .step {
+    background: var(--surface);
+    border-radius: 18px;
+    padding: 20px 22px;
+    margin-bottom: 14px;
+    box-shadow: var(--shadowSm);
+    display: grid;
+    grid-template-columns: 36px 1fr;
+    gap: 16px;
+  }
+  .step-num {
+    width: 32px; height: 32px; border-radius: 16px;
+    background: var(--soft); color: var(--primaryDeep);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Nunito'; font-weight: 900; font-size: 14px;
+    margin-top: 1px;
+  }
+  .step h3 {
+    margin: 0 0 6px;
+    font-family: 'Nunito'; font-weight: 900;
+    font-size: 17px; line-height: 1.2;
+  }
+  .step p {
+    margin: 0 0 8px; font-size: 14.5px;
+    color: var(--text); line-height: 1.5;
+  }
+  .step p:last-child { margin-bottom: 0; }
+  .step ul {
+    margin: 4px 0 0; padding: 0 0 0 20px;
+    font-size: 14px; color: var(--text);
+  }
+  .step ul li { margin-bottom: 4px; }
+  .step code {
+    background: var(--bg);
+    padding: 1px 6px; border-radius: 5px;
+    font-size: 12.5px; color: var(--primaryDeep);
+    border: 1px solid var(--border);
+  }
+
+  pre.code {
+    margin: 8px 0 0;
+    padding: 14px 16px;
+    background: var(--deep);
+    color: #FFE2BC;
+    border-radius: 12px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12.5px; font-weight: 600;
+    line-height: 1.55;
+    overflow-x: auto;
+  }
+  pre.code .k { color: #F4B85A; }     /* keyword */
+  pre.code .s { color: #B5E5BB; }     /* string */
+  pre.code .c { color: #7A6650; font-style: italic; } /* comment */
+  pre.code .f { color: #FFD89A; }     /* fn */
+
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .pill {
+    padding: 4px 10px; border-radius: 99px;
+    background: var(--soft); color: var(--primaryDeep);
+    font-size: 11.5px; font-weight: 900;
+    letter-spacing: 0.3px;
+  }
+  .pill.danger { background: #FFDEDE; color: var(--danger); }
+  .pill.success { background: #D5EFE0; color: #1F8A5B; }
+  .pill.accent { background: #FFF0BD; color: #8A6B00; }
+
+  /* tag of dependencies on screen header */
+  .deps {
+    margin-top: 6px;
+    display: flex; gap: 6px; flex-wrap: wrap;
+  }
+  .deps .tag {
+    padding: 4px 9px; border-radius: 6px;
+    background: var(--deep); color: #FFE2BC;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 11.5px; font-weight: 600;
+  }
+
+  /* APIs / endpoints */
+  .endpoints {
+    background: var(--soft);
+    border-radius: 18px; padding: 16px 18px;
+    margin: 14px 0 0;
+  }
+  .endpoints h4 {
+    margin: 0 0 10px; font-size: 12px;
+    font-weight: 900; letter-spacing: 0.8px;
+    text-transform: uppercase; color: var(--primaryDeep);
+  }
+  .endpoints .ep {
+    display: grid; grid-template-columns: 60px 1fr; gap: 10px;
+    align-items: baseline;
+    padding: 5px 0; border-top: 1px solid #ECD7A8;
+  }
+  .endpoints .ep:first-of-type { border-top: none; }
+  .endpoints .verb {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 11px; font-weight: 900;
+    color: var(--primaryDeep);
+    text-align: right;
+  }
+  .endpoints .path {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12.5px; color: var(--text);
+  }
+  .endpoints .desc {
+    font-size: 12px; color: var(--textSoft);
+    grid-column: 2;
+  }
+
+  /* DONE callout */
+  .done {
+    margin-top: 22px;
+    padding: 16px 18px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, var(--success), #1F8A5B);
+    color: #fff;
+    display: flex; align-items: flex-start; gap: 12px;
+  }
+  .done .ico {
+    width: 32px; height: 32px; border-radius: 16px;
+    background: rgba(255,255,255,0.25);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .done b { font-weight: 900; }
+  .done div.txt { font-size: 13.5px; line-height: 1.4; }
+
+  /* divider */
+  .divider {
+    height: 1px; background: var(--border);
+    margin: 0; border: none;
+  }
+
+  /* footer */
+  footer {
+    background: var(--deep); color: #FFE2BC;
+    padding: 60px 0; margin-top: 80px;
+  }
+  footer .container {
+    display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  }
+  footer .end-num {
+    width: 56px; height: 56px; border-radius: 28px;
+    background: var(--accent); color: var(--deep);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Nunito'; font-weight: 900; font-size: 22px;
+  }
+  footer h3 {
+    margin: 0; font-family: 'Nunito'; font-weight: 900;
+    font-size: 22px; color: #fff;
+  }
+  footer p { margin: 4px 0 0; color: #FFD79A; font-size: 14px; }
+
+  @keyframes rpPulse {
+    0% { transform: translateX(-50%) scale(0.85); opacity: 0.55; }
+    100% { transform: translateX(-50%) scale(2.2); opacity: 0; }
+  }
+  @keyframes rpBlink { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  @keyframes rpWiggle {
+    0%,90%,100% { transform: rotate(0deg); }
+    93% { transform: rotate(-7deg); }
+    96% { transform: rotate(7deg); }
+    99% { transform: rotate(-3deg); }
+  }
+</style>
+</head>
+<body>
+
+<!-- ─── HERO ────────────────────────── -->
+<section class="hero">
+  <div class="container">
+    <div class="hero-logo">
+      <svg width="44" height="44" viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="39" fill="#FFE2BC"/>
+        <circle cx="40" cy="40" r="32" fill="#F4B85A"/>
+        <g fill="#FFF4E0">
+          <circle cx="30" cy="35" r="4.4"/>
+          <circle cx="40" cy="30" r="4.4"/>
+          <circle cx="50" cy="35" r="4.4"/>
+          <circle cx="24.5" cy="44.5" r="3.5"/>
+          <circle cx="55.5" cy="44.5" r="3.5"/>
+          <path d="M27.5 50 Q40 41 52.5 50 Q57 62 40 62 Q23 62 27.5 50 Z"/>
+        </g>
+      </svg>
+      <span style="font-family:'Nunito'; font-weight:900; font-size:24px; letter-spacing:-1px; color:var(--text);">lolo</span>
+    </div>
+    <h1>Implementación<br/>pantalla a pantalla</h1>
+    <p>Guía visual para llevar el prototipo a producción en <b style="color:var(--primaryDeep)">Expo + React Native</b>. Cada pantalla incluye su mockup, los pasos, las dependencias y los endpoints que toca.</p>
+    <div class="hero-meta">
+      <span class="meta-chip"><span class="dot"></span> 6 pantallas</span>
+      <span class="meta-chip"><span class="dot" style="background:var(--accent)"></span> Expo SDK 50+</span>
+      <span class="meta-chip"><span class="dot" style="background:var(--success)"></span> Barranquilla · Catedral Metropolitana</span>
+    </div>
+  </div>
+</section>
+
+<!-- ─── INDEX ─────────────────────────── -->
+<div class="container">
+  <div class="index">
+    <h2>Recorrido</h2>
+    <div class="index-grid">
+      <a href="#s0"><span class="num">0</span> Setup del proyecto</a>
+      <a href="#s4"><span class="num">3</span> Reportar avistamiento</a>
+      <a href="#s1"><span class="num">1</span> Mapa en vivo</a>
+      <a href="#s5"><span class="num">4</span> Detalle · Yo lo rescato</a>
+      <a href="#s2"><span class="num">2</span> Cámara + geolocalización</a>
+      <a href="#s6"><span class="num">5</span> Rescate · IA + planner</a>
+      <a href="#s7"><span class="num">6</span> Evolución · cerrar ciclo</a>
+      <a href="#s8"><span class="num">✓</span> QA &amp; deploy</a>
+    </div>
+  </div>
+</div>
+
+<!-- ─── SETUP ─────────────────────────── -->
+<div class="container">
+  <section class="screen" id="s0">
+    <div class="screen-header">
+      <div class="screen-num" style="background:var(--deep)">0</div>
+      <div class="screen-title">
+        <div class="kicker">Antes de empezar</div>
+        <h2>Setup del proyecto</h2>
+        <div class="deps">
+          <span class="tag">expo</span>
+          <span class="tag">expo-router</span>
+          <span class="tag">typescript</span>
+          <span class="tag">@reduxjs/toolkit</span>
+          <span class="tag">react-native-svg</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div>
+        <h3>Crear app y router</h3>
+        <p>Plantilla TypeScript + Expo Router (file-based routing — las rutas son archivos en <code>app/</code>).</p>
+<pre class="code"><span class="c"># crear</span>
+npx create-expo-app@latest lolo --template <span class="s">blank-typescript</span>
+cd lolo
+npx expo install expo-router react-native-safe-area-context react-native-screens</pre>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div>
+        <h3>Dependencias del flujo</h3>
+        <ul>
+          <li>Cámara, ubicación, mapa: <code>expo-camera</code>, <code>expo-location</code>, <code>react-native-maps</code>, <code>expo-image-manipulator</code></li>
+          <li>Estado: <code>@reduxjs/toolkit</code> + <code>react-redux</code> · realtime con <code>socket.io-client</code></li>
+          <li>Forms: <code>react-hook-form</code> + <code>zod</code></li>
+          <li>Iconos: <code>react-native-svg</code> (sin emojis · todos los iconos son SVG propios)</li>
+          <li>Tipografía: <code>@expo-google-fonts/nunito</code> (Nunito 600/700/800/900)</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">3</div>
+      <div>
+        <h3>Tokens de diseño</h3>
+        <p>Crear <code>src/theme/tokens.ts</code> con la paleta caramelo y los radios/sombras del prototipo. Misma fuente de verdad que <code>Lolo.html</code>.</p>
+        <div class="pill-row">
+          <span class="pill" style="background:#FFF4E0;color:#2A1E14">Cream #FFF4E0</span>
+          <span class="pill" style="background:#F4B85A;color:#2A1E14">Caramel #F4B85A</span>
+          <span class="pill" style="background:#E08A2E;color:#fff">Caramel Deep #E08A2E</span>
+          <span class="pill" style="background:#3C2A19;color:#FFE2BC">Cacao #3C2A19</span>
+          <span class="pill danger">Coral · crítico</span>
+          <span class="pill success">Mint · rescatado</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">4</div>
+      <div>
+        <h3>Permisos en <code>app.json</code></h3>
+        <p>Configurar plugins de cámara, ubicación y notificaciones con copy en español. Cada permiso se pide <b>just-in-time</b>, no al abrir la app.</p>
+<pre class="code"><span class="k">"plugins"</span>: [
+  <span class="s">"expo-router"</span>,
+  [<span class="s">"expo-camera"</span>,   { <span class="k">"cameraPermission"</span>: <span class="s">"Lolo necesita la cámara para tomar la foto del can."</span> }],
+  [<span class="s">"expo-location"</span>, { <span class="k">"locationAlwaysAndWhenInUsePermission"</span>: <span class="s">"Lolo registra dónde encontraste al can."</span> }],
+  [<span class="s">"expo-notifications"</span>, { <span class="k">"color"</span>: <span class="s">"#E08A2E"</span> }]
+]</pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 1 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s1">
+    <div class="screen-header">
+      <div class="screen-num">1</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 1 · entrada</div>
+        <h2>Mapa en vivo</h2>
+        <div class="deps">
+          <span class="tag">react-native-maps</span>
+          <span class="tag">expo-location</span>
+          <span class="tag">RTK Query</span>
+          <span class="tag">socket.io</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-1">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">La pantalla raíz de la app. <b>Sin onboarding</b> — al abrir, el usuario ya está parado en el mapa de su zona viendo los pins activos.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Pedir ubicación al abrir</h3>
+            <p>Hook <code>useLocation()</code> que arranca <code>watchPositionAsync</code>. Si el permiso está denegado, el mapa centra en <b>Catedral Metropolitana de Barranquilla</b> <code>(10.9959, -74.7898)</code> en modo lectura.</p>
+<pre class="code"><span class="k">const</span> { coords, address } = <span class="f">useLocation</span>();
+<span class="k">const</span> { data: pins } = <span class="f">useGetCasesNearbyQuery</span>({
+  lat: coords.latitude, lng: coords.longitude, radius: <span class="s">3</span>
+});</pre>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Estilizar el mapa</h3>
+            <p>Google Maps con <code>customMapStyle</code> JSON (cream + caramelo claro). Generar el estilo en <a href="https://snazzymaps.com" style="color:var(--primaryDeep)">snazzymaps</a> y guardar en <code>assets/map-style.json</code>.</p>
+            <ul>
+              <li>Provider: <code>PROVIDER_GOOGLE</code> en Android, default en iOS</li>
+              <li><code>showsUserLocation</code> ON · halo caramelo</li>
+              <li>Esconder POIs (paradas de bus, gasolineras) para no competir con los pins</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Pin custom con foto</h3>
+            <p>Cada <code>&lt;Marker&gt;</code> renderiza un <code>&lt;PinDrop&gt;</code>: gota redonda con la foto del can dentro. Estado <b>crítico</b> en coral, normal en caramelo, badge <b>✋</b> cuando alguien ya levantó la mano.</p>
+            <pre class="code">&lt;<span class="k">Marker</span> coordinate={p.location} <span class="k">onPress</span>={() =&gt; router.<span class="f">push</span>(<span class="s">`/case/${p.id}`</span>)}&gt;
+  &lt;<span class="k">PinDrop</span> photo={p.thumbnail} critical={p.urgency===<span class="s">'critical'</span>}/&gt;
+&lt;/<span class="k">Marker</span>&gt;</pre>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Bottom sheet del pin seleccionado</h3>
+            <p>Card flotante con foto, dirección, distancia y CTA "Ver detalle". Implementar con <code>@gorhom/bottom-sheet</code> o con <code>Animated</code> nativo.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">5</div>
+          <div>
+            <h3>Botón <span style="font-size:18px">+</span> flotante</h3>
+            <p>Redondo 76×76 con sombra caramelo y micro-animación <i>wiggle</i> cada 3.5s para llamar la atención. Tap → <code>router.push('/camera')</code>.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">6</div>
+          <div>
+            <h3>Suscripción a eventos en vivo</h3>
+            <p>Al montar el screen, suscribirse al canal <code>zone:&lt;geohash&gt;</code>. Eventos relevantes:</p>
+            <div class="endpoints">
+              <h4>Socket events</h4>
+              <div class="ep"><span class="verb">EVT</span><span class="path">zone:newCase</span></div>
+              <div class="desc">Caso nuevo en mi zona → insert pin + haptic ligero</div>
+              <div class="ep"><span class="verb">EVT</span><span class="path">case:statusChanged</span></div>
+              <div class="desc">Caso pasa a rescatado → animar pin out</div>
+              <div class="ep"><span class="verb">EVT</span><span class="path">case:newComing</span></div>
+              <div class="desc">Alguien levantó la mano → mostrar badge ✋ en el pin</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="endpoints">
+          <h4>Endpoints REST</h4>
+          <div class="ep"><span class="verb">GET</span><span class="path">/cases/nearby?lat=&amp;lng=&amp;radius=</span></div>
+          <div class="desc">Pins activos a N km del usuario</div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> El mapa carga en &lt;1s, muestra los 4 pins de prueba en El Prado, el botón + abre la cámara, y un nuevo caso publicado por otro device aparece sin recargar.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 2 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s2">
+    <div class="screen-header">
+      <div class="screen-num">2</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 2 · captura</div>
+        <h2>Cámara + geolocalización</h2>
+        <div class="deps">
+          <span class="tag">expo-camera</span>
+          <span class="tag">expo-location</span>
+          <span class="tag">expo-image-manipulator</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-2" style="background:#000">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">El botón <b>+</b> del mapa <b>no abre un formulario</b> — abre directamente la cámara con la geolocalización ya enganchada. Cero fricción entre <i>"veo el can"</i> y <i>"está reportado"</i>.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Pantalla modal full-screen</h3>
+            <p>Presentar como <code>fullScreenModal</code> en el stack — sin tab bar, sin status bar visible.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Permiso just-in-time</h3>
+            <p>Si el usuario no ha autorizado la cámara, mostrar <code>&lt;PermissionRationale/&gt;</code>: marca caramelo + frase corta + botón "Permitir". Si rechaza, volver al mapa.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>GPS pill en vivo</h3>
+            <p>Arriba, una píldora con: punto verde pulsando + <code>reverseGeocodeAsync</code> mostrando la dirección. Actualizar cada vez que la posición cambia &gt; 5 m.</p>
+            <pre class="code"><span class="k">const</span> { coords } = <span class="f">useLocation</span>();
+<span class="k">const</span> [address, setAddress] = <span class="f">useState</span>();
+<span class="f">useEffect</span>(() =&gt; {
+  Location.<span class="f">reverseGeocodeAsync</span>(coords).<span class="f">then</span>(r =&gt; setAddress(<span class="f">formatAddress</span>(r[0])));
+}, [coords]);</pre>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Retícula de foco + shutter</h3>
+            <p>Las 4 esquinas son <code>&lt;View&gt;</code> absolutos con bordes. El obturador es un círculo blanco de 84px con borde de 5px.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">5</div>
+          <div>
+            <h3>Disparar &amp; comprimir</h3>
+            <p>Al obturar: <code>takePictureAsync</code>, luego <code>ImageManipulator</code> baja a 1600px de ancho con calidad 0.8 (~250KB). EXIF GPS se mantiene en memoria pero <b>no se sube</b> al CDN público.</p>
+<pre class="code"><span class="k">const</span> photo = <span class="k">await</span> camRef.current.<span class="f">takePictureAsync</span>({ quality: <span class="s">0.85</span>, exif: <span class="k">true</span> });
+<span class="k">const</span> small = <span class="k">await</span> ImageManipulator.<span class="f">manipulateAsync</span>(
+  photo.uri, [{ resize: { width: <span class="s">1600</span> } }],
+  { compress: <span class="s">0.8</span>, format: ImageManipulator.SaveFormat.JPEG }
+);
+router.<span class="f">push</span>({ pathname: <span class="s">'/report'</span>, params: { photoUri: small.uri, ...coords, address } });</pre>
+          </div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> La cámara abre en &lt;500ms, la dirección detectada se muestra antes del primer disparo, y al obturar se navega directo a la pantalla de reportar con foto + GPS adjuntos.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 3 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s4">
+    <div class="screen-header">
+      <div class="screen-num">3</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 3 · contexto</div>
+        <h2>Reportar avistamiento</h2>
+        <div class="deps">
+          <span class="tag">react-hook-form</span>
+          <span class="tag">zod</span>
+          <span class="tag">RTK Query</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-3">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">Pantalla puente. El usuario llega con la foto ya tomada — sólo necesita marcar <b>urgencia, especie y una descripción corta</b>. Todo lo demás ya está auto-detectado.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Esquema con zod</h3>
+            <pre class="code"><span class="k">const</span> schema = z.<span class="f">object</span>({
+  photoUri: z.<span class="f">string</span>(),
+  urgency: z.<span class="f">enum</span>([<span class="s">'critico'</span>, <span class="s">'urgente'</span>, <span class="s">'observacion'</span>]),
+  species: z.<span class="f">enum</span>([<span class="s">'perro'</span>, <span class="s">'gato'</span>, <span class="s">'otro'</span>]),
+  description: z.<span class="f">string</span>().<span class="f">min</span>(<span class="s">10</span>).<span class="f">max</span>(<span class="s">280</span>),
+  tags: z.<span class="f">array</span>(z.<span class="f">string</span>()).<span class="f">max</span>(<span class="s">5</span>),
+  location: z.<span class="f">object</span>({ lat: z.<span class="f">number</span>(), lng: z.<span class="f">number</span>(), address: z.<span class="f">string</span>() }),
+});</pre>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Urgencia (3 chips grandes)</h3>
+            <p>Tres botones de 1/3 cada uno. Crítico = coral, Urgente = miel, Observar = mint. <b>Tap = selección</b>, sin "Siguiente" — la urgencia se elige instantáneo.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Especie + tags</h3>
+            <p>Perro / Gato / Otro en chips. Tags: Herido, Asustado, Flaco, Con collar, Perdido — multi-select hasta 5.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Ubicación auto-detectada</h3>
+            <p>Row visual mostrando la dirección de la cámara. Solo lectura — si el usuario quiere corregir, se vuelve a la cámara.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">5</div>
+          <div>
+            <h3>CTA "Encender la señal"</h3>
+            <p>Botón coral fijo abajo. Al publicar: anima un haz de luz hacia arriba (Reanimated), refuerza la metáfora Bat-signal.</p>
+            <pre class="code"><span class="k">async function</span> <span class="f">publish</span>(values) {
+  <span class="k">const</span> photoUrl = <span class="k">await</span> <span class="f">uploadPhoto</span>(values.photoUri);  <span class="c">// S3 presigned</span>
+  <span class="k">const</span> created = <span class="k">await</span> <span class="f">reportCase</span>({ ...values, photos: [photoUrl] }).<span class="f">unwrap</span>();
+  router.<span class="f">replace</span>(<span class="s">`/case/${created.id}`</span>);
+}</pre>
+          </div>
+        </div>
+
+        <div class="endpoints">
+          <h4>Endpoints</h4>
+          <div class="ep"><span class="verb">POST</span><span class="path">/uploads/presigned-url</span></div>
+          <div class="desc">Devuelve URL S3 para subir la foto</div>
+          <div class="ep"><span class="verb">POST</span><span class="path">/cases</span></div>
+          <div class="desc">Crea el caso, devuelve <code>{ id, broadcastedTo }</code></div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> El form valida con zod, la foto se sube comprimida (&lt;350KB), el caso aparece en el mapa de otros usuarios de la zona en &lt;3s, y el reporter cae directo en el detalle de su caso.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 4 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s5">
+    <div class="screen-header">
+      <div class="screen-num">4</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 4 · decisión</div>
+        <h2>Detalle · Yo lo rescato</h2>
+        <div class="deps">
+          <span class="tag">react-native-maps</span>
+          <span class="tag">socket.io</span>
+          <span class="tag">RTK Query</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-4">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">La pantalla decisión. Aquí la persona <b>levanta la mano</b> y se vuelve el rescatista. Una sola CTA gigante, todo lo demás soporta esa decisión.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Hero con foto del can</h3>
+            <p>Imagen de 300px alto, gradient overlay para que el texto siga legible. Badge <b>EN VIVO · N viendo</b> en coral, con punto pulsante.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Contador en vivo</h3>
+            <p><code>liveSlice</code> escucha <code>case:viewersCount</code>. Cada vez que cambia, el badge anima un sutil scale-bump.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Mini-mapa con ruta</h3>
+            <p><code>&lt;MapView liteMode&gt;</code> centrado entre el usuario y el pin, con <code>&lt;Polyline&gt;</code> dasheada caramelo conectándolos.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Quién está mirando</h3>
+            <p>Avatares apilados (negative margin -10px). El backend pasa la lista en <code>GET /cases/:id</code>.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">5</div>
+          <div>
+            <h3>CTA <b>Yo lo rescato</b></h3>
+            <p>Botón caramelo de 58px de alto, fijo abajo con <code>boxShadow</code> intenso. Al tap:</p>
+            <pre class="code"><span class="k">async function</span> <span class="f">rescue</span>() {
+  <span class="k">await</span> <span class="f">imOnMyWay</span>({ caseId, eta: <span class="s">240</span>, mode: <span class="s">'walking'</span> }).<span class="f">unwrap</span>();
+  router.<span class="f">push</span>(<span class="s">`/case/${caseId}/rescue`</span>);
+}</pre>
+            <p>Esto dispara en el backend la <b>creación del thread de IA</b> y los listeners de notificación al reporter.</p>
+          </div>
+        </div>
+
+        <div class="endpoints">
+          <h4>Endpoints</h4>
+          <div class="ep"><span class="verb">GET</span><span class="path">/cases/:id</span></div>
+          <div class="desc">Detalle + timeline + lista de viewers</div>
+          <div class="ep"><span class="verb">POST</span><span class="path">/cases/:id/coming</span></div>
+          <div class="desc">Levantar la mano · payload: <code>{ eta, mode }</code></div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> El contador de "viendo" sube/baja en tiempo real, el botón "Yo lo rescato" se ve desde cualquier posición de scroll, y al tap navega al rescate y bloquea futuros taps del mismo usuario.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 5 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s6">
+    <div class="screen-header">
+      <div class="screen-num">5</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 5 · acompañamiento</div>
+        <h2>Rescate · IA + planner</h2>
+        <div class="deps">
+          <span class="tag">Server-Sent Events</span>
+          <span class="tag">RTK Query</span>
+          <span class="tag">FlatList inv</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-5">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">El corazón emocional del producto. Dos tabs: <b>Chat con Lolo</b> (lo que la IA te dice) y <b>Plan de cuidado</b> (lo que debes hacer). Misma data, dos vistas.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Iniciar el thread</h3>
+            <p>Al llegar a esta pantalla por primera vez (después de "Yo lo rescato"), el cliente hace:</p>
+            <pre class="code"><span class="k">await</span> <span class="f">startRescueFlow</span>({ caseId, location });</pre>
+            <p>El backend genera los primeros mensajes con: bienvenida, <b>3 vets aliados a &lt;1km</b> según la zona, y recomendación de baño+exámenes. Los <i>vets cards</i> vienen como mensajes estructurados (no markdown).</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Tab Chat con Lolo</h3>
+            <p><code>FlatList inverted</code> con burbujas. Las del bot llevan <code>&lt;LoloMark/&gt;</code> de avatar. Input inferior con: cámara (sube foto) + texto + send.</p>
+            <p>Mensajes en streaming via <b>SSE</b>:</p>
+            <pre class="code"><span class="k">const</span> es = <span class="k">new</span> <span class="f">EventSource</span>(<span class="s">`${API}/ai/chat?caseId=${id}`</span>);
+es.<span class="f">addEventListener</span>(<span class="s">'chunk'</span>, e =&gt; <span class="f">append</span>(<span class="f">JSON.parse</span>(e.data)));
+es.<span class="f">addEventListener</span>(<span class="s">'done'</span>,  () =&gt; es.<span class="f">close</span>());</pre>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Tab Plan de cuidado</h3>
+            <p>Card hero con progreso (X de 5). Lista de pasos con 4 estados:</p>
+            <div class="pill-row">
+              <span class="pill success">done · ✓</span>
+              <span class="pill" style="background:var(--primary);color:#fff">active · en curso</span>
+              <span class="pill accent">next · agendado</span>
+              <span class="pill">pending · esperando</span>
+            </div>
+            <p style="margin-top:10px">El plan es <b>data del backend</b>, no hardcoded. La IA lo va ajustando con cada interacción.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>Reminders periódicos</h3>
+            <p>El backend agenda push notifications cada 2-3 días pidiendo foto. Al tap → abre el chat con Lolo en modo "subir foto".</p>
+          </div>
+        </div>
+
+        <div class="endpoints">
+          <h4>Endpoints IA</h4>
+          <div class="ep"><span class="verb">POST</span><span class="path">/ai/rescue/start</span></div>
+          <div class="desc">Bienvenida + vets cercanos + recomendaciones iniciales</div>
+          <div class="ep"><span class="verb">POST</span><span class="path">/ai/chat</span></div>
+          <div class="desc">Mensaje libre · stream SSE</div>
+          <div class="ep"><span class="verb">GET</span><span class="path">/ai/plan/:caseId</span></div>
+          <div class="desc">Plan vigente (5 pasos con estado)</div>
+          <div class="ep"><span class="verb">PATCH</span><span class="path">/ai/plan/:caseId/:stepId</span></div>
+          <div class="desc">Marcar paso como hecho / saltado</div>
+          <div class="ep"><span class="verb">POST</span><span class="path">/ai/photo-checkin</span></div>
+          <div class="desc">Subir foto de evolución · Lolo comenta + actualiza plan</div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> El primer mensaje de Lolo llega &lt;2s después de tap "Yo lo rescato", los 3 vets son <b>reales y dentro de 1km</b>, y el toggle entre Chat y Planner es instantáneo (data ya cargada).</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<hr class="divider"/>
+
+<!-- ─── PANTALLA 6 ──────────────────────── -->
+<div class="container">
+  <section class="screen" id="s7">
+    <div class="screen-header">
+      <div class="screen-num">6</div>
+      <div class="screen-title">
+        <div class="kicker">Pantalla 6 · cierre</div>
+        <h2>Evolución · cerrar ciclo</h2>
+        <div class="deps">
+          <span class="tag">expo-image-picker</span>
+          <span class="tag">FlatList grid</span>
+          <span class="tag">socket.io</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="screen-body">
+      <div class="mockup">
+        <div class="mockup-screen" id="mock-6" style="background:#CFEFDE">
+          <div class="mockup-dynamic"></div>
+        </div>
+      </div>
+      <div>
+        <p class="lead">El final feliz. Mosaico de fotos de la evolución, reacciones de la comunidad, y un botón para <b>publicar la historia</b> al feed público.</p>
+
+        <div class="step">
+          <div class="step-num">1</div>
+          <div>
+            <h3>Card "Lolo pide foto"</h3>
+            <p>Aparece automáticamente cada N días desde la última actualización. CTA → <code>ImagePicker.launchCameraAsync</code> + sube a <code>/ai/photo-checkin</code>.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">2</div>
+          <div>
+            <h3>Mosaico de evolución</h3>
+            <p><code>FlatList numColumns={2}</code> con celdas de altura variable (Día 1 destacado, Día 9 wide). Cada foto lleva su etiqueta de día.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">3</div>
+          <div>
+            <h3>Reacciones de la comunidad</h3>
+            <p>Card con avatares apilados + 2 comentarios recientes. Data viene del feed del caso.</p>
+          </div>
+        </div>
+
+        <div class="step">
+          <div class="step-num">4</div>
+          <div>
+            <h3>CTA "Cerrar el ciclo"</h3>
+            <p>Card mint con gradient. Al tap abre composer tipo Instagram para escoger foto final + escribir caption. Publicar → feed público + cambia el estado del caso a <code>completed</code>.</p>
+            <pre class="code"><span class="k">await</span> <span class="f">closeCycle</span>({ caseId, finalPhoto, caption });
+router.<span class="f">replace</span>(<span class="s">`/case/${caseId}/published`</span>);</pre>
+          </div>
+        </div>
+
+        <div class="endpoints">
+          <h4>Endpoints</h4>
+          <div class="ep"><span class="verb">GET</span><span class="path">/cases/:id/timeline</span></div>
+          <div class="desc">Fotos + eventos en orden cronológico</div>
+          <div class="ep"><span class="verb">POST</span><span class="path">/cases/:id/close</span></div>
+          <div class="desc">Cierra ciclo, publica al feed, dispara push a viewers</div>
+        </div>
+
+        <div class="done">
+          <div class="ico">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div class="txt"><b>Definition of Done.</b> Las fotos del mosaico se cachean (no se vuelven a descargar al re-entrar), la publicación notifica a los viewers originales, y la historia queda en el feed público con todos sus actores tageados.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- ─── QA / DEPLOY ───────────────────── -->
+<div class="container">
+  <section class="screen" id="s8">
+    <div class="screen-header">
+      <div class="screen-num" style="background:var(--success)">✓</div>
+      <div class="screen-title">
+        <div class="kicker">Antes de publicar</div>
+        <h2>QA &amp; deploy</h2>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">1</div>
+      <div>
+        <h3>Checklist crítico</h3>
+        <ul>
+          <li>Permisos piden con copy en español neutro</li>
+          <li>El botón <b>+</b> abre cámara en &lt;500ms</li>
+          <li>GPS pill se actualiza al moverse 5m</li>
+          <li>Foto se sube &lt;350KB · EXIF GPS removido en CDN público</li>
+          <li>Iconos son SVG (sin emojis) — grep para <code>[\u{1F300}-\u{1FAFF}]</code></li>
+          <li>Nunito carga en cold start (useFonts + splash)</li>
+          <li>Modo claro únicamente hasta v2 (<code>userInterfaceStyle: light</code>)</li>
+          <li>Contraste AA en todos los botones primarios</li>
+          <li>Strings 100% "Lolo" — cero "rescaPET" residual</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="step-num">2</div>
+      <div>
+        <h3>Build con EAS</h3>
+<pre class="code">eas build --platform android --profile preview      <span class="c"># APK interno</span>
+eas build --platform ios     --profile production
+eas submit --platform ios
+eas update --channel production                     <span class="c"># OTA</span></pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="container">
+    <div class="end-num">
+      <svg width="28" height="28" viewBox="0 0 80 80">
+        <circle cx="40" cy="40" r="32" fill="#3C2A19"/>
+        <g fill="#FFE2BC">
+          <circle cx="30" cy="35" r="4.4"/>
+          <circle cx="40" cy="30" r="4.4"/>
+          <circle cx="50" cy="35" r="4.4"/>
+          <circle cx="24.5" cy="44.5" r="3.5"/>
+          <circle cx="55.5" cy="44.5" r="3.5"/>
+          <path d="M27.5 50 Q40 41 52.5 50 Q57 62 40 62 Q23 62 27.5 50 Z"/>
+        </g>
+      </svg>
+    </div>
+    <div>
+      <h3>Lolo · hecho en Barranquilla</h3>
+      <p>Esta guía vive con el código. Si cambia un endpoint, cambia aquí.</p>
+    </div>
+  </div>
+</footer>
+
+<!-- React mockups -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel" src="src/ui.jsx"></script>
+<script type="text/babel" src="src/lolo-brand.jsx"></script>
+<script type="text/babel" src="src/lolo-screens.jsx"></script>
+
+<script type="text/babel" data-presets="env,react">
+  // Render each mockup into its placeholder. Screens are absolute-positioned
+  // and assume a full mobile viewport, so we wrap them in a relatively-positioned
+  // container of the right size and let them fill it.
+  const screens = [
+    { id: 'mock-1', Comp: LoloScreenMap },
+    { id: 'mock-2', Comp: LoloScreenCamera },
+    { id: 'mock-3', Comp: LoloScreenReport },
+    { id: 'mock-4', Comp: LoloScreenDetail },
+    { id: 'mock-5', Comp: LoloScreenRescue },
+    { id: 'mock-6', Comp: LoloScreenEvolution },
+  ];
+  screens.forEach(({id, Comp}) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    ReactDOM.createRoot(el).render(<Comp/>);
+  });
+</script>
+
+</body>
+</html>

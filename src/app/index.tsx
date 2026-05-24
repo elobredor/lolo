@@ -1,98 +1,72 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useAppDispatch } from '@/store/hooks';
+import { loginSuccess, setBootstrapped, type UserData } from '@/store/slices/authSlice';
+import { clearAll, getData, STORAGE_KEYS } from '@/utils/storageUtils';
+import { tokens } from '@/theme/tokens';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+/**
+ * Bootstrap screen.
+ *
+ * Reads AsyncStorage once on cold start:
+ * - Valid real token + userData  → hydrate store → setBootstrapped(true)
+ *   AuthGuard in _layout.tsx will redirect to /(main)/home.
+ * - Mock token or missing data   → clear storage → setBootstrapped(true)
+ *   AuthGuard will redirect to /(auth)/login.
+ * - No session                   → setBootstrapped(true)
+ *   AuthGuard will redirect to /(auth)/login.
+ */
+const MOCK_TOKENS = ['mock-token-explorer', 'mock-refresh-explorer'];
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+export default function BootstrapScreen() {
+	const dispatch = useAppDispatch();
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+	useEffect(() => {
+		let cancelled = false;
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+		(async () => {
+			try {
+				const token        = await getData<string>(STORAGE_KEYS.userToken);
+				const refreshToken = await getData<string>(STORAGE_KEYS.userRefreshToken);
+				const userData     = await getData<UserData>(STORAGE_KEYS.userData);
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
+				if (cancelled) return;
+
+				const isMockToken = token ? MOCK_TOKENS.includes(token) : false;
+
+				if (token && userData && !isMockToken) {
+					// Real session — hydrate store
+					dispatch(loginSuccess({
+						userData,
+						token,
+						refreshToken: refreshToken ?? '',
+					}));
+				} else if (isMockToken) {
+					// Stale mock session — wipe it so the guard sends to login
+					await clearAll();
+				}
+				// No session: nothing to dispatch, guard handles redirect
+			} finally {
+				if (!cancelled) dispatch(setBootstrapped());
+			}
+		})();
+
+		return () => { cancelled = true; };
+	}, [dispatch]);
+
+	return (
+		<View style={styles.container}>
+			<ActivityIndicator size="large" color={tokens.color.primary} />
+		</View>
+	);
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+	container: {
+		flex:            1,
+		alignItems:      'center',
+		justifyContent:  'center',
+		backgroundColor: tokens.color.bg,
+	},
 });

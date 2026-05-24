@@ -1,0 +1,33 @@
+{
+	"subagents": {
+		"agentOverrides": {
+			"sdd-init": {
+				"model": "openrouter/deepseek/deepseek-chat-v3.1"
+			},
+			"sdd-explore": {
+				"model": "openrouter/deepseek/deepseek-chat-v3.1"
+			},
+			"sdd-proposal": {
+				"model": "openrouter/deepseek/deepseek-r1-0528"
+			},
+			"sdd-spec": {
+				"model": "openrouter/deepseek/deepseek-r1-0528"
+			},
+			"sdd-design": {
+				"model": "openrouter/anthropic/claude-sonnet-4.6"
+			},
+			"sdd-tasks": {
+				"model": "openrouter/anthropic/claude-sonnet-4.6"
+			},
+			"sdd-apply": {
+				"model": "openrouter/anthropic/claude-sonnet-4.6"
+			},
+			"sdd-verify": {
+				"model": "openrouter/anthropic/claude-sonnet-4.6"
+			},
+			"sdd-archive": {
+				"model": "openrouter/anthropic/claude-sonnet-4.6"
+			}
+		}
+	}
+}

@@ -1,0 +1,338 @@
+{
+  "info": {
+    "name": "rescaPET API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:3000" },
+    { "key": "access_token", "value": "" },
+    { "key": "refresh_token", "value": "" },
+    { "key": "case_id", "value": "1" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Valeria\",\n  \"email\": \"vale@test.com\",\n  \"password\": \"123456\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/register"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.accessToken) pm.collectionVariables.set('access_token', json.data.accessToken);",
+                  "if (json?.data?.refreshToken) pm.collectionVariables.set('refresh_token', json.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"vale@test.com\",\n  \"password\": \"123456\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.accessToken) pm.collectionVariables.set('access_token', json.data.accessToken);",
+                  "if (json?.data?.refreshToken) pm.collectionVariables.set('refresh_token', json.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refresh_token}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/auth/refresh"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.accessToken) pm.collectionVariables.set('access_token', json.data.accessToken);",
+                  "if (json?.data?.refreshToken) pm.collectionVariables.set('refresh_token', json.data.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/auth/logout"
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cases",
+      "item": [
+        {
+          "name": "Create case (JSON)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{access_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Perrito herido\",\n  \"description\": \"Cerca del parque\",\n  \"location\": { \"lat\": 10.9447, \"lng\": -74.7713 }\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/cases"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.id) pm.collectionVariables.set('case_id', String(json.data.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create case (multipart + photos)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "Perrito herido", "type": "text" },
+                { "key": "description", "value": "Cerca del parque", "type": "text" },
+                { "key": "location", "value": "{\"lat\":10.9447,\"lng\":-74.7713}", "type": "text" },
+                { "key": "photos", "type": "file" }
+              ]
+            },
+            "url": "{{base_url}}/api/cases"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.id) pm.collectionVariables.set('case_id', String(json.data.id));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nearby cases",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/nearby?lat=10.94&lng=-74.77&radius=2"
+          }
+        },
+        {
+          "name": "Get case by id",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}"
+          }
+        },
+        {
+          "name": "Mark coming",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}/coming"
+          }
+        },
+        {
+          "name": "Mark arrived",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}/arrived"
+          }
+        },
+        {
+          "name": "Mark rescued",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}/rescue"
+          }
+        },
+        {
+          "name": "Mark foster home",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}/foster-home"
+          }
+        },
+        {
+          "name": "Mark adopted",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": "{{base_url}}/api/cases/{{case_id}}/adopted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Geo",
+      "item": [
+        {
+          "name": "Reverse geocoding (lat/lng → dirección)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/reverse?lat=10.9447&lng=-74.7713",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "reverse"],
+              "query": [
+                { "key": "lat", "value": "10.9447" },
+                { "key": "lng", "value": "-74.7713" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Forward geocoding (dirección → lat/lng)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/forward?address=Cra 46 %2353-15 Barranquilla",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "forward"],
+              "query": [
+                { "key": "address", "value": "Cra 46 #53-15 Barranquilla" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Autocomplete dirección",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/autocomplete?input=Cra 46&lat=10.9447&lng=-74.7713",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "autocomplete"],
+              "query": [
+                { "key": "input", "value": "Cra 46" },
+                { "key": "lat", "value": "10.9447" },
+                { "key": "lng", "value": "-74.7713" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Ruta de navegación (OSRM)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/route?fromLat=10.9447&fromLng=-74.7713&toLat=10.9451&toLng=-74.7698&profile=driving",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "route"],
+              "query": [
+                { "key": "fromLat", "value": "10.9447", "description": "Origen (usuario)" },
+                { "key": "fromLng", "value": "-74.7713" },
+                { "key": "toLat", "value": "10.9451", "description": "Destino (veterinaria)" },
+                { "key": "toLng", "value": "-74.7698" },
+                { "key": "profile", "value": "driving", "description": "driving | walking | cycling" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Veterinarias cercanas (Overpass / OSM)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/vets?lat=10.9447&lng=-74.7713&radius=5000",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "vets"],
+              "query": [
+                { "key": "lat", "value": "10.9447" },
+                { "key": "lng", "value": "-74.7713" },
+                { "key": "radius", "value": "5000", "description": "Radio en metros (default: 5000)" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Aliados cercanos (vets / refugios)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{access_token}}" }],
+            "url": {
+              "raw": "{{base_url}}/api/geo/allies/nearby?lat=10.9447&lng=-74.7713&radius=5000&type=veterinary_care",
+              "host": ["{{base_url}}"],
+              "path": ["api", "geo", "allies", "nearby"],
+              "query": [
+                { "key": "lat", "value": "10.9447" },
+                { "key": "lng", "value": "-74.7713" },
+                { "key": "radius", "value": "5000" },
+                { "key": "type", "value": "veterinary_care", "description": "veterinary_care | pet_store | shelter | any" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI (sockets)",
+      "description": "El módulo AI ahora corre por Socket.IO (streaming). Postman no lo soporta — usa wscat, socket.io-client o el frontend.\n\n**Conectar:**\n```\nio('http://localhost:3000', { auth: { token: '<access_token>' } })\n```\n\n**Eventos cliente → servidor:**\n- `ai:chat` — { caseId?, message, history? }\n- `ai:rescueStart` — { caseId, location: { lat, lng, address? } }\n\n**Eventos servidor → cliente:**\n- `ai:start` — { caseId? }\n- `ai:chunk` — { delta }  (cada token mientras se genera)\n- `ai:done` — { reply, model, caseId? }\n- `ai:error` — { message }",
+      "item": []
+    }
+  ]
+}

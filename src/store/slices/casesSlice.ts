@@ -1,0 +1,70 @@
+import { createSlice, createSelector, type PayloadAction } from '@reduxjs/toolkit';
+import type { RootState } from '@/store';
+import type { RescueCase } from '@/types/case';
+
+interface CasesState {
+	items:     RescueCase[];
+	loading:   boolean;
+	error:     string | null;
+	lastFetch: number | null;   // timestamp ms
+}
+
+const initialState: CasesState = {
+	items:     [],
+	loading:   false,
+	error:     null,
+	lastFetch: null,
+};
+
+const casesSlice = createSlice({
+	name: 'cases',
+	initialState,
+	reducers: {
+		fetchStart: (state) => {
+			state.loading = true;
+			state.error   = null;
+		},
+		fetchSuccess: (state, action: PayloadAction<RescueCase[]>) => {
+			state.loading   = false;
+			state.items     = action.payload;
+			state.lastFetch = Date.now();
+		},
+		fetchError: (state, action: PayloadAction<string>) => {
+			state.loading = false;
+			state.error   = action.payload;
+		},
+		/**
+		 * Upserts a single case into the list.
+		 * - If a case with the same id already exists, it is replaced.
+		 * - Otherwise the case is appended.
+		 * Used by the detail screen to keep the store in sync after a
+		 * per-case GET without invalidating the full list.
+		 */
+		upsertCase: (state, action: PayloadAction<RescueCase>) => {
+			const idx = state.items.findIndex((c) => c.id === action.payload.id);
+			if (idx !== -1) {
+				state.items[idx] = action.payload;
+			} else {
+				state.items.push(action.payload);
+			}
+		},
+	},
+});
+
+export const { fetchStart, fetchSuccess, fetchError, upsertCase } = casesSlice.actions;
+export default casesSlice.reducer;
+
+// ---------------------------------------------------------------------------
+// Selectors
+// ---------------------------------------------------------------------------
+
+const selectItems = (state: RootState) => state.cases.items;
+
+/**
+ * Returns the case matching `id` from the Redux store, or `undefined`.
+ * Memoised with createSelector so it only recomputes when `items` changes.
+ */
+export const selectCaseById = (id: string | undefined) =>
+	createSelector(selectItems, (items) =>
+		id ? items.find((c) => c.id === id) : undefined,
+	);

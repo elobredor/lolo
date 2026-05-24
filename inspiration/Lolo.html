@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Lolo — flujo + marca</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"/>
+<style>
+  html, body { margin: 0; padding: 0; background: #FFF4E0; font-family: 'Nunito', system-ui, sans-serif; overscroll-behavior:none; }
+  #root { width: 100vw; height: 100vh; }
+  *::-webkit-scrollbar { width: 0; height: 0; }
+  * { scrollbar-width: none; }
+  @keyframes rpPulse {
+    0% { transform: translateX(-50%) scale(0.85); opacity: 0.55; }
+    100% { transform: translateX(-50%) scale(2.2); opacity: 0; }
+  }
+  @keyframes rpBlink { 0%,100% { opacity:1; } 50% { opacity:0.3; } }
+  @keyframes rpWiggle {
+    0%,90%,100% { transform: rotate(0deg); }
+    93% { transform: rotate(-7deg); }
+    96% { transform: rotate(7deg); }
+    99% { transform: rotate(-3deg); }
+  }
+  @keyframes loloGlow {
+    0%,100% { filter: drop-shadow(0 0 20px rgba(244,184,90,0.55)); }
+    50%     { filter: drop-shadow(0 0 32px rgba(244,184,90,0.85)); }
+  }
+</style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <script type="text/babel" src="frames/design-canvas.jsx"></script>
+  <script type="text/babel" src="src/ui.jsx"></script>
+  <script type="text/babel" src="src/lolo-brand.jsx"></script>
+  <script type="text/babel" src="src/lolo-screens.jsx"></script>
+
+  <script type="text/babel" data-presets="env,react">
+    function Phone({ children, dark = false }) {
+      return (
+        <div style={{
+          width: 384, height: 800, borderRadius: 44, overflow:'hidden',
+          background: dark ? '#000' : '#FFF4E0',
+          border: '10px solid #1a1a22',
+          boxShadow: '0 40px 80px rgba(80,40,10,0.22), 0 10px 24px rgba(80,40,10,0.10)',
+          position:'relative',
+        }}>
+          <div style={{
+            position:'absolute', top:10, left:'50%', transform:'translateX(-50%)',
+            width:96, height:24, borderRadius:12, background:'#1a1a22', zIndex:50,
+          }}/>
+          <div style={{
+            position:'absolute', top:0, left:0, right:0, height:42, zIndex:40,
+            display:'flex', alignItems:'center', justifyContent:'space-between',
+            padding:'0 24px',
+            color: dark ? '#fff' : '#2A1E14',
+            fontFamily: '"Nunito", system-ui, sans-serif', fontSize:13, fontWeight:800,
+          }}>
+            <span>9:41</span>
+            <span style={{display:'flex', gap:5, alignItems:'center'}}>
+              <svg width="16" height="11" viewBox="0 0 16 11"><rect x="0" y="8" width="3" height="3" fill="currentColor"/><rect x="4.5" y="6" width="3" height="5" fill="currentColor"/><rect x="9" y="3" width="3" height="8" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" fill="currentColor"/></svg>
+              <svg width="24" height="11" viewBox="0 0 24 11"><rect x="0" y="0" width="21" height="11" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1" opacity="0.5"/><rect x="2" y="2" width="15" height="7" rx="1.2" fill="currentColor"/><rect x="22" y="3" width="1" height="5" rx="0.5" fill="currentColor" opacity="0.5"/></svg>
+            </span>
+          </div>
+          <div style={{position:'absolute', inset:0, paddingTop:42}}>{children}</div>
+        </div>
+      );
+    }
+
+    function ArtboardFrame({ tint='#FFE9C2', dark=false, children }) {
+      return (
+        <div style={{
+          width:'100%', height:'100%', display:'flex', alignItems:'center', justifyContent:'center',
+          padding:20, boxSizing:'border-box',
+          background: dark ? '#1c130a' : tint,
+        }}>
+          <Phone dark={dark}>{children}</Phone>
+        </div>
+      );
+    }
+
+    function App() {
+      return (
+        <DesignCanvas>
+
+          {/* ─── FLUJO ─────────────────────────────────────────────── */}
+          <DCSection
+            id="flujo"
+            title="Lolo · flujo fundamental"
+            subtitle="Una sola app, una sola misión: ver el can, tomarle foto, levantar la mano, ser acompañado por la IA hasta cerrar el ciclo. Barranquilla · Catedral Metropolitana."
+          >
+            <DCArtboard id="01-mapa" label="01 · Mapa en vivo (entrada)" width={424} height={840}>
+              <ArtboardFrame tint="#FFE9C2"><LoloScreenMap/></ArtboardFrame>
+            </DCArtboard>
+
+            <DCArtboard id="02-camara" label="02 · Cámara + geolocalización" width={424} height={840}>
+              <ArtboardFrame dark><LoloScreenCamera/></ArtboardFrame>
+            </DCArtboard>
+
+            <DCArtboard id="03-reportar" label="03 · Reportar avistamiento" width={424} height={840}>
+              <ArtboardFrame tint="#FFE0B5"><LoloScreenReport/></ArtboardFrame>
+            </DCArtboard>
+
+            <DCArtboard id="04-detalle" label="04 · Detalle · Yo lo rescato" width={424} height={840}>
+              <ArtboardFrame tint="#FFE0B5"><LoloScreenDetail/></ArtboardFrame>
+            </DCArtboard>
+
+            <DCArtboard id="05-rescate" label="05 · Rescate · IA + planner" width={424} height={840}>
+              <ArtboardFrame tint="#3C2A19"><LoloScreenRescue/></ArtboardFrame>
+            </DCArtboard>
+
+            <DCArtboard id="06-evolucion" label="06 · Evolución · cierre del ciclo" width={424} height={840}>
+              <ArtboardFrame tint="#CFEFDE"><LoloScreenEvolution/></ArtboardFrame>
+            </DCArtboard>
+          </DCSection>
+
+          {/* ─── MARCA ─────────────────────────────────────────────── */}
+          <DCSection
+            id="marca"
+            title="Marca · Lolo"
+            subtitle="La huella de la raza Caramelo proyectada en el cielo · como la señal de Batman, pero pastel y tierna · llama a la comunidad al rescate."
+          >
+            <DCArtboard id="b1-signal" label="Hero · La señal de Lolo" width={760} height={520}>
+              <div style={{width:'100%', height:'100%', background:'#FFF4E0', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:30, boxSizing:'border-box', gap:18}}>
+                <div style={{animation:'loloGlow 3s ease-in-out infinite'}}>
+                  <LoloSignal width={680} height={420}/>
+                </div>
+                <div style={{textAlign:'center', maxWidth:560}}>
+                  <div style={{fontFamily:'"Nunito", system-ui, sans-serif', fontSize:24, fontWeight:900, color:'#2A1E14', letterSpacing:-0.6, lineHeight:1.15}}>
+                    Levanta la señal. La comunidad responde.
+                  </div>
+                  <div style={{fontSize:13.5, color:'#7A6650', marginTop:6, lineHeight:1.4}}>
+                    Cuando un can de la raza <b>Caramelo</b> necesita ayuda, su huella se enciende sobre la ciudad — y todos los rescatistas cercanos saben dónde mirar.
+                  </div>
+                </div>
+              </div>
+            </DCArtboard>
+
+            <DCArtboard id="b2-logo" label="Sistema · marca + lockups" width={520} height={520}>
+              <div style={{width:'100%', height:'100%', background:'#FFE2BC', padding:30, boxSizing:'border-box', display:'flex', flexDirection:'column', gap:24}}>
+                <div style={{flex:1, display:'flex', alignItems:'center', justifyContent:'center', background:'#FFF4E0', borderRadius:24, padding:24}}>
+                  <LoloLogo size={88}/>
+                </div>
+                <div style={{display:'grid', gridTemplateColumns:'1fr 1fr 1fr', gap:14}}>
+                  <div style={{padding:16, background:'#FFF4E0', borderRadius:18, display:'flex', flexDirection:'column', alignItems:'center', gap:8}}>
+                    <LoloBrandMark size={64}/>
+                    <div style={{fontSize:10, fontWeight:900, color:'#7A6650', letterSpacing:0.5, textTransform:'uppercase'}}>Marca</div>
+                  </div>
+                  <div style={{padding:16, background:'#3C2A19', borderRadius:18, display:'flex', flexDirection:'column', alignItems:'center', gap:8}}>
+                    <LoloBrandMark size={64} dark/>
+                    <div style={{fontSize:10, fontWeight:900, color:'#FFE2BC', letterSpacing:0.5, textTransform:'uppercase'}}>Sobre oscuro</div>
+                  </div>
+                  <div style={{padding:16, background:'#FFF4E0', borderRadius:18, display:'flex', flexDirection:'column', alignItems:'center', gap:6}}>
+                    <div style={{fontFamily:'"Nunito", system-ui, sans-serif', fontWeight:900, fontSize:46, color:'#2A1E14', letterSpacing:-2, lineHeight:1}}>lolo</div>
+                    <div style={{fontSize:10, fontWeight:900, color:'#7A6650', letterSpacing:0.5, textTransform:'uppercase'}}>Wordmark</div>
+                  </div>
+                </div>
+              </div>
+            </DCArtboard>
+
+            <DCArtboard id="b3-icon" label="App icon · iOS / Android" width={520} height={520}>
+              <div style={{width:'100%', height:'100%', background:'#2A1E14', padding:30, boxSizing:'border-box', display:'flex', flexDirection:'column', gap:24, alignItems:'center', justifyContent:'center'}}>
+                <LoloAppIcon size={220}/>
+                <div style={{display:'flex', gap:14, alignItems:'center'}}>
+                  <LoloAppIcon size={84}/>
+                  <LoloAppIcon size={56}/>
+                  <LoloAppIcon size={40}/>
+                </div>
+                <div style={{textAlign:'center', color:'#FFE2BC'}}>
+                  <div style={{fontFamily:'"Nunito", system-ui, sans-serif', fontSize:14, fontWeight:900, letterSpacing:0.5}}>lolo</div>
+                  <div style={{fontSize:11, opacity:0.7, marginTop:2}}>Radio: 22.5% · gradient caramelo</div>
+                </div>
+              </div>
+            </DCArtboard>
+
+            <DCArtboard id="b4-palette" label="Paleta pastel cálida" width={760} height={420}>
+              <div style={{width:'100%', height:'100%', background:'#FFF4E0', padding:30, boxSizing:'border-box', display:'flex', flexDirection:'column', gap:14}}>
+                <div style={{fontFamily:'"Nunito", system-ui, sans-serif', fontSize:18, fontWeight:900, color:'#2A1E14', letterSpacing:-0.4}}>Paleta · pastel cálido</div>
+                <div style={{fontSize:12, color:'#7A6650', marginTop:-8, marginBottom:6}}>Toda la marca vive en la familia caramelo. Coral y mint sólo para estados (urgencia y éxito).</div>
+                <div style={{flex:1}}>
+                  <LoloPalette/>
+                </div>
+              </div>
+            </DCArtboard>
+
+            <DCArtboard id="b5-type" label="Tipografía · Nunito" width={520} height={620}>
+              <div style={{width:'100%', height:'100%', background:'#FFF4E0', padding:30, boxSizing:'border-box', display:'flex', flexDirection:'column', gap:14, overflow:'auto'}}>
+                <div style={{fontFamily:'"Nunito", system-ui, sans-serif', fontSize:18, fontWeight:900, color:'#2A1E14', letterSpacing:-0.4}}>Tipografía · una sola familia</div>
+                <div style={{fontSize:12, color:'#7A6650', marginTop:-8, marginBottom:6}}>Nunito (Google Fonts) cubre todo: redonda, neutral y muy legible en pantalla.</div>
+                <LoloType/>
+              </div>
+            </DCArtboard>
+
+            <DCArtboard id="b6-homescreen" label="App icon · en el home" width={420} height={840}>
+              <div style={{width:'100%', height:'100%', background:`linear-gradient(170deg, #FFCFA8, #E89B6B 60%, #B5651D)`, padding:20, boxSizing:'border-box', display:'flex', alignItems:'center', justifyContent:'center'}}>
+                <div style={{
+                  width: 340, height: 740, borderRadius: 44, overflow:'hidden',
+                  background: 'linear-gradient(180deg, #1c130a, #3C2A19)',
+                  border: '8px solid #1a1a22',
+                  boxShadow: '0 30px 60px rgba(80,40,10,0.4)',
+                  position:'relative',
+                  display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:10,
+                }}>
+                  <div style={{position:'absolute', top:8, left:'50%', transform:'translateX(-50%)', width:90, height:22, borderRadius:11, background:'#1a1a22'}}/>
+                  <div style={{position:'absolute', top:50, left:0, right:0, textAlign:'center', color:'#FFE2BC', fontSize:64, fontWeight:300, fontFamily:'"Nunito", system-ui, sans-serif'}}>9:41</div>
+                  <div style={{position:'absolute', top:130, left:0, right:0, textAlign:'center', color:'#FFE2BC', fontSize:13, fontWeight:700, letterSpacing:0.5}}>jueves 23 de mayo</div>
+                  <div style={{marginTop:90, display:'flex', flexDirection:'column', alignItems:'center', gap:8, animation:'loloGlow 3s ease-in-out infinite'}}>
+                    <LoloAppIcon size={108}/>
+                    <div style={{color:'#FFF4E0', fontSize:13, fontWeight:700, fontFamily:'"Nunito", system-ui, sans-serif'}}>Lolo</div>
+                  </div>
+                  <div style={{position:'absolute', bottom:18, left:'50%', transform:'translateX(-50%)', width:120, height:4, borderRadius:2, background:'#FFE2BC', opacity:0.4}}/>
+                </div>
+              </div>
+            </DCArtboard>
+          </DCSection>
+
+          <DCPostIt top={60} left={60} rotate={-3} width={280}>
+            <b>El nombre</b> — <i>lolo</i> viene de la nueva raza <b>Caramelo</b>, reconocida en Sudamérica para los perros callejeros. Energía Gen Z, sonido amigable, global.
+          </DCPostIt>
+
+          <DCPostIt top={60} left={400} rotate={2} width={260}>
+            <b>La metáfora</b> — la huella de Caramelo es la <i>señal</i>. Cuando alguien la enciende, todos los rescatistas cercanos saben dónde ir.
+          </DCPostIt>
+
+          <DCPostIt top={780} left={60} rotate={-2} width={290}>
+            <b>El planner</b> es una vista tabulada del chat con Lolo. Misma información, dos modos: lo que la IA <i>te dice</i>, y lo que <i>debes hacer</i>.
+          </DCPostIt>
+        </DesignCanvas>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>

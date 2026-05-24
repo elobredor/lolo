@@ -1,0 +1,62 @@
+strict_tdd: false
+context: |
+  lolo is a React Native + Expo (expo 54.0.34, RN 0.81.5, React 19) project in TypeScript strict mode.
+  Expo Router file-based routing with routes in src/app/ (not app/ at root).
+  Redux Toolkit for global state (authSlice exists; locationSlice/liveSlice pending).
+  react-native-reanimated 4.x + react-native-gesture-handler 2.x installed.
+  Targets iOS and Android only — no web production target.
+
+  Conventions (MI-FORMA-DE-TRABAJAR.md):
+  - Path alias @/* maps to src/* (tsconfig.json).
+  - Screens in src/app/ are thin orchestrators — no logic.
+  - Domain-organized components in src/components/<domain>/.
+  - Custom hooks pattern: { loading, error, data, actions, clearError }.
+  - HTTP via Axios single instance (src/services/httpClient.ts).
+  - Storage always via storageUtils.ts wrappers, never AsyncStorage directly.
+  - All sizing through react-native-normalize().
+  - Styles in src/styles/<screen>.styles.ts, never inline StyleSheet.
+  - Comments/user strings in Spanish, code identifiers in English.
+  - Tabs for indentation.
+  - Default exports for components, named exports for hooks/utils.
+
+  Active change: openspec/changes/lolo-mvp/
+  Current milestone: M1 Foundation
+  Tasks file: openspec/changes/lolo-mvp/tasks.md
+  Design file: openspec/changes/lolo-mvp/design.md
+
+  No test infrastructure yet — QA is manual via expo start on device/simulator.
+rules:
+  proposal:
+    require_problem_statement: true
+  spec:
+    require_acceptance_criteria: true
+  design:
+    require_tradeoffs: true
+  tasks:
+    protect_review_workload: true
+    max_lines_per_change: 400
+  apply:
+    test_command: ""
+    test_strategy: manual_qa
+  verify:
+    test_command: ""
+    test_strategy: manual_qa
+testing:
+  detected: "2026-05-23"
+  runner:
+    command: ""
+    framework: ""
+  layers:
+    unit: ""
+    integration: ""
+    e2e: ""
+  coverage:
+    command: ""
+quality:
+  lint: "expo lint"
+  typecheck: "npx tsc --noEmit"
+  format: ""
+notes:
+  - "No PRs will be created; changes are applied directly to the working branch."
+  - "Testing is manual QA via expo start + device/simulator until test infra is added."
+  - "Review workload guard at 400 lines per change set."
