@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
- * Wrapper sobre AsyncStorage — todo el resto del código pasa por acá,
+ * Wrapper sobre AsyncStorage — todo el resto del código pasa por aquí,
  * nunca importa AsyncStorage directamente.
  *
  * Convención de claves (mantenerlas centralizadas):

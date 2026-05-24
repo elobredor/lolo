@@ -13,11 +13,12 @@ import { tokens } from '@/theme/tokens';
 import type { RescueCase } from '@/types/case';
 
 interface MapPinMarkerProps {
-	caseItem: RescueCase;
-	selected: boolean;
+	caseItem:    RescueCase;
+	selected:    boolean;
+	onImageLoad?: () => void;
 }
 
-export function MapPinMarker({ caseItem, selected }: MapPinMarkerProps) {
+export function MapPinMarker({ caseItem, selected, onImageLoad }: MapPinMarkerProps) {
 	const isCritical = caseItem.critical ?? caseItem.urgency === 'critico';
 	const size = selected ? 56 : 44;
 	const pinColor = isCritical ? tokens.color.danger : tokens.color.primary;
@@ -33,17 +34,21 @@ export function MapPinMarker({ caseItem, selected }: MapPinMarkerProps) {
 		transform: [{ scale: 1 + (0.35 - pulse.value) * 0.6 }],
 	}));
 
+	const inner = size - 14;
+
 	return (
-		<View style={[styles.wrap, { width: size + 24, height: size + 24 }]}>
+		// collapsable={false} es necesario en Android para que react-native-maps
+		// capture correctamente el snapshot del marker personalizado.
+		<View collapsable={false} style={[styles.wrap, { width: size + 24, height: size + 24 }]}>
 			{isCritical && (
 				<Animated.View
 					style={[
 						styles.pulse,
 						pulseStyle,
 						{
-							width: size + 18,
-							height: size + 18,
-							borderRadius: (size + 18) / 2,
+							width:           size + 18,
+							height:          size + 18,
+							borderRadius:    (size + 18) / 2,
 							backgroundColor: pinColor,
 						},
 					]}
@@ -53,23 +58,32 @@ export function MapPinMarker({ caseItem, selected }: MapPinMarkerProps) {
 				style={[
 					styles.pin,
 					{
-						width: size,
-						height: size,
-						borderRadius: size * 0.5,
+						width:           size,
+						height:          size,
+						borderRadius:    size / 2,
 						backgroundColor: pinColor,
 					},
 				]}
 			>
-				<Image
-					source={{ uri: caseItem.photo }}
-					style={{
-						width: size - 14,
-						height: size - 14,
-						borderRadius: (size - 14) / 2,
-						transform: [{ rotate: '-45deg' }],
-					}}
-					contentFit="cover"
-				/>
+				{caseItem.photo ? (
+					<Image
+						source={{ uri: caseItem.photo }}
+						style={{ width: inner, height: inner, borderRadius: inner / 2 }}
+						contentFit="cover"
+						// onLoad dispara tracksViewChanges=false en PinMarker
+						// solo cuando la imagen ya está pintada → pin visible en Android
+						onLoad={onImageLoad}
+					/>
+				) : (
+					<View
+						style={{
+							width:           inner,
+							height:          inner,
+							borderRadius:    inner / 2,
+							backgroundColor: 'rgba(255,255,255,0.25)',
+						}}
+					/>
+				)}
 			</View>
 		</View>
 	);
@@ -77,19 +91,21 @@ export function MapPinMarker({ caseItem, selected }: MapPinMarkerProps) {
 
 const styles = StyleSheet.create({
 	wrap: {
-		alignItems: 'center',
+		alignItems:     'center',
 		justifyContent: 'flex-end',
 	},
 	pulse: {
 		position: 'absolute',
-		bottom: 0,
+		bottom:   0,
 	},
 	pin: {
-		borderWidth: 3,
-		borderColor: '#fff',
-		alignItems: 'center',
+		// Sin rotate — un círculo rotado sigue siendo un círculo, pero
+		// el transform rompe el overflow/clip en Android.
+		borderWidth:    3,
+		borderColor:    '#fff',
+		alignItems:     'center',
 		justifyContent: 'center',
-		transform: [{ rotate: '45deg' }],
+		overflow:       'hidden',   // garantiza clip circular en Android
 		...tokens.shadow.sm,
 	},
 });

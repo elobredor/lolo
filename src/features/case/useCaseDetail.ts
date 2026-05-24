@@ -11,9 +11,11 @@
  *  4. Si el fetch falla y ya había dato en el store, se mantiene ese dato
  *     y se expone el error sin blanquear la UI.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCaseById, upsertCase } from '@/store/slices/casesSlice';
+import { socketClient } from '@/realtime/socketClient';
 import { casesApi } from '@/services/api/cases';
 import type { RescueCase } from '@/types/case';
 
@@ -47,10 +49,36 @@ export function useCaseDetail(id: string | undefined): UseCaseDetailReturn {
 		}
 	}, [id, dispatch]);
 
-	useEffect(() => {
-		fetchCase();
-	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [id]);
+	// Refetch al entrar o volver a la pantalla (timeline y estado actualizado).
+	useFocusEffect(
+		useCallback(() => {
+			fetchCase();
+		}, [fetchCase]),
+	);
+
+	// Refetch cuando el caso cambia en tiempo real (nuevo evento en timeline).
+	useFocusEffect(
+		useCallback(() => {
+			if (!id) return;
+			const numericId = Number(id);
+			const socket = socketClient.socket;
+			if (!socket) return;
+
+			const refetchIfMatch = (data: { caseId: number }) => {
+				if (data.caseId === numericId) fetchCase();
+			};
+
+			socket.on('case:statusChanged', refetchIfMatch);
+			socket.on('case:newComing', refetchIfMatch);
+			socket.on('case:rescued', refetchIfMatch);
+
+			return () => {
+				socket.off('case:statusChanged', refetchIfMatch);
+				socket.off('case:newComing', refetchIfMatch);
+				socket.off('case:rescued', refetchIfMatch);
+			};
+		}, [id, fetchCase]),
+	);
 
 	return {
 		caseItem: storeCase,

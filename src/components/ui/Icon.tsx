@@ -38,7 +38,12 @@ export type IconName =
 	| 'arrow'
 	| 'flip'
 	| 'gallery'
-	| 'user';
+	| 'user'
+	| 'sparkle'
+	| 'list'
+	| 'rays'
+	| 'mapPin'
+	| 'phone';
 
 interface IconProps {
 	name: IconName;
@@ -232,6 +237,42 @@ const PATHS: Record<IconName, ReactNode> = {
 		<>
 			<Circle cx="12" cy="8" r="4" />
 			<Path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+		</>
+	),
+	/**
+	 * sparkle — used in rescue/planner hero card
+	 * 4-point star burst
+	 */
+	sparkle: (
+		<Path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3z" />
+	),
+	/**
+	 * list — used for the Planner tab pill
+	 * Simple 3-line list with left rule
+	 */
+	list: (
+		<>
+			<Rect x="3" y="4" width="18" height="16" rx="2.5" />
+			<Path d="M8 9h8M8 13h8M8 17h5" />
+		</>
+	),
+	/**
+	 * rays — concentric arcs, used in evolution / signal metaphor
+	 */
+	mapPin: (
+		<>
+			<Path d="M12 21s-7-7-7-12a7 7 0 1114 0c0 5-7 12-7 12z" />
+			<Circle cx="12" cy="9" r="2.5" />
+		</>
+	),
+	phone: (
+		<Path d="M6 3h4l2 5-2.5 1.5a11 11 0 005 5L16 12l5 2v4a2 2 0 01-2 2A17 17 0 013 5a2 2 0 012-2z" />
+	),
+	rays: (
+		<>
+			<Circle cx="12" cy="12" r="2.5" />
+			<Path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4" />
+			<Path d="M19.1 4.9a11 11 0 010 14.2M4.9 19.1a11 11 0 010-14.2" />
 		</>
 	),
 };

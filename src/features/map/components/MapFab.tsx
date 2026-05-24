@@ -1,4 +1,12 @@
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, {
+	useAnimatedStyle,
+	useSharedValue,
+	withRepeat,
+	withSequence,
+	withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
@@ -9,8 +17,28 @@ interface MapFabProps {
 	onRecenter?: () => void;
 }
 
+
 export function MapFab({ onReport, onRecenter }: MapFabProps) {
 	const insets = useSafeAreaInsets();
+	const rotation = useSharedValue(0);
+
+	useEffect(() => {
+		rotation.value = withRepeat(
+			withSequence(
+				withTiming(0, { duration: 3150 }),
+				withTiming(-7, { duration: 105 }),
+				withTiming(7, { duration: 105 }),
+				withTiming(-3, { duration: 105 }),
+				withTiming(0, { duration: 35 }),
+			),
+			-1,
+			false,
+		);
+	}, [rotation]);
+
+	const fabWiggleStyle = useAnimatedStyle(() => ({
+		transform: [{ rotate: `${rotation.value}deg` }],
+	}));
 
 	return (
 		<View style={[styles.wrap, { bottom: insets.bottom + 24 }]}>
@@ -22,9 +50,11 @@ export function MapFab({ onReport, onRecenter }: MapFabProps) {
 					<Icon name="layers" size={20} color={tokens.color.text} />
 				</Pressable>
 			</View>
-			<Pressable style={styles.fab} onPress={onReport}>
-				<Icon name="plus" size={28} color="#fff" sw={3} />
-			</Pressable>
+			<Animated.View style={fabWiggleStyle}>
+				<Pressable style={styles.fab} onPress={onReport}>
+					<Icon name="plus" size={28} color="#fff" sw={3} />
+				</Pressable>
+			</Animated.View>
 		</View>
 	);
 }

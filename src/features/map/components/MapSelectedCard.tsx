@@ -43,7 +43,7 @@ export function MapSelectedCard({ caseItem, onOpenDetail }: MapSelectedCardProps
 						</Text>
 					</View>
 					<Text style={styles.subMeta}>
-						a {caseItem.distance} · hace {caseItem.ago} ·{' '}
+						{caseItem.distance ? `a ${caseItem.distance} · ` : ''}hace {caseItem.ago} ·{' '}
 						<Text style={styles.reporter}>{caseItem.reporter}</Text>
 					</Text>
 					{caseItem.comingCount > 0 && (

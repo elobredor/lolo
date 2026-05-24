@@ -3,14 +3,14 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 /**
  * Tipos del dominio de auth.
  * Mantengo `UserData` flexible — cuando definas la respuesta exacta del
- * backend, reemplazá los campos por los tuyos.
+ * backend, reemplaza los campos por los tuyos.
  */
 export interface UserData {
 	id: string;
 	email: string;
 	name?: string;
 	role?: string;
-	// agregar acá lo que devuelva tu /auth/me o /auth/login
+	// agregar aquí lo que devuelva tu /auth/me o /auth/login
 }
 
 export interface AuthState {

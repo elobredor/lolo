@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
 	FlatList,
-	KeyboardAvoidingView,
-	Platform,
+	Linking,
 	Pressable,
 	StyleSheet,
 	Text,
@@ -12,8 +11,14 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useAiChat, type ChatMessage } from '@/realtime/useAiChat';
+import { ChatInputDock } from '@/components/ui/ChatInputDock';
+import { chatInvertedListPadding, useKeyboardInset } from '@/hooks/useKeyboardInset';
+import { useAiChat, type ChatMessage, type CaseContext, type VetCard } from '@/realtime/useAiChat';
+import { selectCaseById } from '@/store/slices/casesSlice';
+import { useAppSelector } from '@/store/hooks';
+import { parseCaseId } from '@/utils/caseId';
 import { Icon } from '@/components/ui/Icon';
+import { Avatar } from '@/components/ui/Avatar';
 import { tokens } from '@/theme/tokens';
 
 // ── Cursor parpadeante para la burbuja de streaming ──────────────────────────
@@ -42,6 +47,7 @@ function BlinkingCursor() {
 function StreamingBubble({ text }: { text: string }) {
 	return (
 		<View style={styles.streamingWrap}>
+			<Avatar name="L" size={28} />
 			<View style={[styles.bubble, styles.bubbleAssistant]}>
 				<Text style={[styles.bubbleText, styles.textAssistant]}>
 					{text}
@@ -52,22 +58,89 @@ function StreamingBubble({ text }: { text: string }) {
 	);
 }
 
+// ── Tarjetas de veterinaria ───────────────────────────────────────────────────
+function VetCardList({ items }: { items: VetCard[] }) {
+	return (
+		<View style={styles.vetList}>
+			{items.map((vet, idx) => (
+				<View key={idx} style={styles.vetCard}>
+					{/* Cabecera: nombre + estado */}
+					<View style={styles.vetCardHeader}>
+						<Text style={styles.vetName} numberOfLines={1}>{vet.name}</Text>
+						<View style={[styles.vetStatusPill, vet.open ? styles.vetOpen : styles.vetClosed]}>
+							<Text style={styles.vetStatusText}>{vet.open ? 'Abierto' : 'Cerrado'}</Text>
+						</View>
+					</View>
+
+					{/* Distancia + etiqueta */}
+					<View style={styles.vetCardMeta}>
+						<View style={styles.vetMetaRow}>
+							<Icon name="mapPin" size={12} color={tokens.color.textSoft} />
+							<Text style={styles.vetDistance}>{vet.distance}</Text>
+						</View>
+						<View style={styles.vetTagPill}>
+							<Text style={styles.vetTagText}>{vet.tag}</Text>
+						</View>
+					</View>
+
+					{/* Botón llamar — solo si hay teléfono */}
+					{vet.phone != null ? (
+						<Pressable
+							style={styles.vetCallBtn}
+							onPress={() => Linking.openURL(`tel:${vet.phone}`)}
+						>
+							<Icon name="phone" size={14} color={tokens.color.textOnDark} />
+							<Text style={styles.vetCallText}>{'Llamar'}</Text>
+						</Pressable>
+					) : null}
+				</View>
+			))}
+		</View>
+	);
+}
+
 // ── Burbuja de mensaje finalizado ─────────────────────────────────────────────
-function MessageBubble({ item }: { item: ChatMessage }) {
+function MessageBubble({
+	item,
+	userName,
+	userAvatar,
+}: {
+	item: ChatMessage;
+	userName?: string;
+	userAvatar?: string;
+}) {
 	const isUser = item.role === 'user';
 	return (
 		<View style={[styles.bubbleWrap, isUser ? styles.wrapUser : styles.wrapAssistant]}>
-			<View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAssistant]}>
-				<Text style={[styles.bubbleText, isUser ? styles.textUser : styles.textAssistant]}>
-					{item.content}
-				</Text>
+			{/* Avatar izquierdo — solo para el asistente */}
+			{!isUser ? (
+				<Avatar name="L" size={28} />
+			) : null}
+
+			<View style={styles.bubbleColumn}>
+				<View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAssistant]}>
+					<Text style={[styles.bubbleText, isUser ? styles.textUser : styles.textAssistant]}>
+						{item.content}
+					</Text>
+				</View>
+
+				{/* Cards estructuradas debajo del texto */}
+				{item.cards?.type === 'vets' ? (
+					<VetCardList items={item.cards.items} />
+				) : null}
 			</View>
+
+			{/* Avatar derecho — solo para el usuario */}
+			{isUser ? (
+				<Avatar uri={userAvatar} name={userName ?? 'Yo'} size={28} />
+			) : null}
 		</View>
 	);
 }
 
 // ── Indicador de tres puntos animados ─────────────────────────────────────────
 function TypingDots() {
+	// El wrapper usa streamingWrap para quedar alineado con las burbujas del asistente
 	const dot1 = useRef(new Animated.Value(0.3)).current;
 	const dot2 = useRef(new Animated.Value(0.3)).current;
 	const dot3 = useRef(new Animated.Value(0.3)).current;
@@ -91,6 +164,7 @@ function TypingDots() {
 
 	return (
 		<View style={styles.streamingWrap}>
+			<Avatar name="L" size={28} />
 			<View style={[styles.bubble, styles.bubbleAssistant, styles.dotsContainer]}>
 				{[dot1, dot2, dot3].map((d, i) => (
 					<Animated.View key={i} style={[styles.dot, { opacity: d }]} />
@@ -103,6 +177,8 @@ function TypingDots() {
 // ── Pantalla principal ────────────────────────────────────────────────────────
 export default function ChatScreen() {
 	const insets = useSafeAreaInsets();
+	const keyboardInset = useKeyboardInset();
+	const listBottomPad = chatInvertedListPadding(insets.bottom, keyboardInset);
 	const { caseId, lat, lng, address } = useLocalSearchParams<{
 		caseId?:  string;
 		lat?:     string;
@@ -110,13 +186,29 @@ export default function ChatScreen() {
 		address?: string;
 	}>();
 	const caseLabel     = typeof caseId === 'string' && caseId.trim() ? caseId.trim() : null;
-	const numericCaseId = caseLabel ? Number(caseLabel) : undefined;
+	const numericCaseId = parseCaseId(caseLabel);
+
+	// Pull case data from Redux store (already loaded by map or detail screen)
+	const storeCase = useAppSelector(selectCaseById(caseLabel ?? undefined));
+
+	const caseContext: CaseContext | undefined = storeCase
+		? {
+				name:        storeCase.name,
+				description: storeCase.description,
+				status:      storeCase.status,
+				urgency:     storeCase.urgency,
+				species:     storeCase.species,
+		  }
+		: undefined;
+
+	const userData = useAppSelector((s) => s.auth.userData);
 
 	const { messages, isTyping, streamingText, error, sendMessage } = useAiChat({
-		caseId:    numericCaseId,
-		latitude:  lat  ? Number(lat)  : undefined,
-		longitude: lng  ? Number(lng)  : undefined,
-		address:   address,
+		caseId:      numericCaseId,
+		latitude:    lat  ? Number(lat)  : undefined,
+		longitude:   lng  ? Number(lng)  : undefined,
+		address:     address,
+		caseContext,
 	});
 
 	const [input, setInput] = useState('');
@@ -130,13 +222,16 @@ export default function ChatScreen() {
 	};
 
 	return (
-		<KeyboardAvoidingView
-			style={styles.container}
-			behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-		>
+		<View style={styles.container}>
 			{/* Header */}
 			<View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-				<Pressable style={styles.backBtn} onPress={() => router.back()}>
+				<Pressable
+					style={styles.backBtn}
+					hitSlop={12}
+					accessibilityRole="button"
+					accessibilityLabel="Cerrar chat"
+					onPress={() => router.back()}
+				>
 					<Icon name="arrowLeft" size={22} color={tokens.color.primary} />
 				</Pressable>
 				<View style={styles.headerCenter}>
@@ -152,10 +247,17 @@ export default function ChatScreen() {
 			<FlatList
 				data={messages}
 				keyExtractor={(m) => m.id}
-				renderItem={({ item }) => <MessageBubble item={item} />}
+				renderItem={({ item }) => (
+					<MessageBubble
+						item={item}
+						userName={userData?.name}
+					/>
+				)}
 				inverted
-				contentContainerStyle={styles.list}
+				style={styles.listFlex}
+				contentContainerStyle={[styles.list, { paddingTop: listBottomPad }]}
 				keyboardShouldPersistTaps="handled"
+				keyboardDismissMode="interactive"
 				showsVerticalScrollIndicator={false}
 				// Streaming bubble y typing dots viven en ListHeaderComponent
 				// (que en lista invertida aparece al fondo visual)
@@ -168,35 +270,34 @@ export default function ChatScreen() {
 				}
 			/>
 
-			{/* Error */}
-			{error != null ? (
-				<View style={styles.errorRow}>
-					<Text style={styles.errorText}>{error}</Text>
+			<ChatInputDock keyboardInset={keyboardInset} safeBottom={insets.bottom}>
+				{error != null ? (
+					<View style={styles.errorRow}>
+						<Text style={styles.errorText}>{error}</Text>
+					</View>
+				) : null}
+				<View style={styles.inputRow}>
+					<TextInput
+						style={styles.input}
+						value={input}
+						onChangeText={setInput}
+						placeholder="Escribe tu mensaje..."
+						placeholderTextColor={tokens.color.textSoft}
+						multiline
+						returnKeyType="send"
+						blurOnSubmit={false}
+						onSubmitEditing={handleSend}
+					/>
+					<Pressable
+						style={[styles.sendBtn, !canSend && styles.sendBtnDisabled]}
+						onPress={handleSend}
+						disabled={!canSend}
+					>
+						<Text style={styles.sendText}>{'Enviar'}</Text>
+					</Pressable>
 				</View>
-			) : null}
-
-			{/* Input bar */}
-			<View style={[styles.inputRow, { paddingBottom: insets.bottom + 8 }]}>
-				<TextInput
-					style={styles.input}
-					value={input}
-					onChangeText={setInput}
-					placeholder="Escribi tu mensaje..."
-					placeholderTextColor={tokens.color.textSoft}
-					multiline
-					returnKeyType="send"
-					blurOnSubmit={false}
-					onSubmitEditing={handleSend}
-				/>
-				<Pressable
-					style={[styles.sendBtn, !canSend && styles.sendBtnDisabled]}
-					onPress={handleSend}
-					disabled={!canSend}
-				>
-					<Text style={styles.sendText}>{'Enviar'}</Text>
-				</Pressable>
-			</View>
-		</KeyboardAvoidingView>
+			</ChatInputDock>
+		</View>
 	);
 }
 
@@ -242,32 +343,44 @@ const styles = StyleSheet.create({
 		width: 36,
 	},
 
-	// Lista
+	listFlex: {
+		flex: 1,
+	},
+	// Lista (invertida: paddingTop = espacio bajo los mensajes, encima del input)
 	list: {
 		paddingHorizontal: tokens.spacing.md,
-		paddingVertical:   tokens.spacing.md,
+		paddingBottom:     tokens.spacing.md,
 	},
 
 	// Bubbles
 	bubbleWrap: {
-		marginBottom: tokens.spacing.sm,
+		flexDirection: 'row',
+		alignItems:    'flex-end',
+		gap:           tokens.spacing.xs,
+		marginBottom:  tokens.spacing.sm,
 	},
 	wrapUser: {
-		alignItems: 'flex-end',
+		justifyContent: 'flex-end',
 	},
 	wrapAssistant: {
-		alignItems: 'flex-start',
+		justifyContent: 'flex-start',
+	},
+	/** Columna que agrupa burbuja de texto + cards */
+	bubbleColumn: {
+		maxWidth: '78%',
+		gap:      tokens.spacing.xs,
 	},
 	streamingWrap: {
-		alignItems:   'flex-start',
-		marginBottom: tokens.spacing.sm,
+		flexDirection: 'row',
+		alignItems:    'flex-end',
+		gap:           tokens.spacing.xs,
+		marginBottom:  tokens.spacing.sm,
 	},
 	bubble: {
-		maxWidth:     '80%',
-		borderRadius: tokens.radius.md,
-		padding:      tokens.spacing.md,
+		borderRadius:  tokens.radius.md,
+		padding:       tokens.spacing.md,
 		flexDirection: 'row',
-		flexWrap:     'wrap',
+		flexWrap:      'wrap',
 	},
 	bubbleUser: {
 		backgroundColor: tokens.color.primary,
@@ -298,6 +411,89 @@ const styles = StyleSheet.create({
 		lineHeight: 22,
 		color:      tokens.color.primary,
 		marginLeft: 1,
+	},
+
+	// ── Vet cards ─────────────────────────────────────────────────────────────
+	vetList: {
+		gap: tokens.spacing.sm,
+	},
+	vetCard: {
+		backgroundColor: tokens.color.surface,
+		borderRadius:    tokens.radius.md,
+		borderWidth:     1,
+		borderColor:     tokens.color.border,
+		padding:         tokens.spacing.md,
+		gap:             tokens.spacing.sm,
+		...tokens.shadow.sm,
+	},
+	vetCardHeader: {
+		flexDirection:  'row',
+		alignItems:     'center',
+		justifyContent: 'space-between',
+		gap:            tokens.spacing.sm,
+	},
+	vetName: {
+		flex:       1,
+		fontFamily: tokens.font.body,
+		fontSize:   14,
+		color:      tokens.color.text,
+	},
+	vetStatusPill: {
+		paddingHorizontal: tokens.spacing.sm,
+		paddingVertical:   2,
+		borderRadius:      tokens.radius.pill,
+	},
+	vetOpen: {
+		backgroundColor: tokens.color.pastelMint,
+	},
+	vetClosed: {
+		backgroundColor: tokens.color.pastelPink,
+	},
+	vetStatusText: {
+		fontFamily: tokens.font.soft,
+		fontSize:   11,
+		color:      tokens.color.text,
+	},
+	vetCardMeta: {
+		flexDirection:  'row',
+		alignItems:     'center',
+		justifyContent: 'space-between',
+	},
+	vetMetaRow: {
+		flexDirection: 'row',
+		alignItems:    'center',
+		gap:           4,
+	},
+	vetDistance: {
+		fontFamily: tokens.font.soft,
+		fontSize:   12,
+		color:      tokens.color.textSoft,
+	},
+	vetTagPill: {
+		backgroundColor:   tokens.color.primarySoft,
+		paddingHorizontal: tokens.spacing.sm,
+		paddingVertical:   2,
+		borderRadius:      tokens.radius.pill,
+	},
+	vetTagText: {
+		fontFamily: tokens.font.soft,
+		fontSize:   11,
+		color:      tokens.color.primaryDeep,
+	},
+	vetCallBtn: {
+		flexDirection:     'row',
+		alignItems:        'center',
+		justifyContent:    'center',
+		gap:               tokens.spacing.xs,
+		backgroundColor:   tokens.color.primary,
+		borderRadius:      tokens.radius.sm,
+		paddingVertical:   tokens.spacing.sm,
+		paddingHorizontal: tokens.spacing.md,
+	},
+	vetCallText: {
+		fontFamily: tokens.font.body,
+		fontSize:   13,
+		color:      tokens.color.textOnDark,
 	},
 
 	// Typing dots

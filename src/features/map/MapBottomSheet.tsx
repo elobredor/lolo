@@ -68,7 +68,7 @@ export function MapBottomSheet({ cases, selectedId, onSelect }: MapBottomSheetPr
 
 						{/* Distancia + tiempo */}
 						<Text style={[styles.meta, { color: t.color.textSoft, fontFamily: t.font.soft }]}>
-							{sel.location} · {sel.distance} · {sel.ago}
+							{[sel.location, sel.distance, sel.ago].filter(Boolean).join(' · ')}
 						</Text>
 
 						{/* EN VIVO */}

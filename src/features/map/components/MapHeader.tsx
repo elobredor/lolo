@@ -1,10 +1,14 @@
 import { LinearGradient } from 'expo-linear-gradient';
+import { useCallback, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LoloMark } from '@/brand/LoloMark';
 import { Icon } from '@/components/ui/Icon';
+import { useAuth } from '@/hooks/auth/useAuth';
 import { tokens } from '@/theme/tokens';
+
+const DOUBLE_TAP_MS = 400;
 
 interface MapHeaderProps {
 	activeCount: number;
@@ -12,6 +16,18 @@ interface MapHeaderProps {
 
 export function MapHeader({ activeCount }: MapHeaderProps) {
 	const insets = useSafeAreaInsets();
+	const { logout } = useAuth();
+	const lastTapRef = useRef(0);
+
+	const handleLogoPress = useCallback(() => {
+		const now = Date.now();
+		if (now - lastTapRef.current < DOUBLE_TAP_MS) {
+			lastTapRef.current = 0;
+			void logout();
+			return;
+		}
+		lastTapRef.current = now;
+	}, [logout]);
 
 	return (
 		<LinearGradient
@@ -19,7 +35,9 @@ export function MapHeader({ activeCount }: MapHeaderProps) {
 			style={[styles.wrap, { paddingTop: insets.top + 8 }]}
 		>
 			<View style={styles.row}>
-				<LoloMark size={40} />
+				<Pressable onPress={handleLogoPress} hitSlop={8} accessibilityLabel="Logo Lolo">
+					<LoloMark size={40} />
+				</Pressable>
 				<View style={styles.copy}>
 					<Text style={styles.title}>lolo</Text>
 					<View style={styles.subRow}>

@@ -1,6 +1,6 @@
 # Lolo MVP — Progreso
 
-Última actualización: **2026-05-23** (M1 cerrado — T12 iconos completos)
+Última actualización: **2026-05-24** (M3 cerrado · FIX-1/2/3/4/5/6 aplicados · M4 en curso)
 
 Referencia: `proposal.md` (4 milestones) · `tasks.md` (M1 detallado)
 
@@ -10,10 +10,10 @@ Referencia: `proposal.md` (4 milestones) · `tasks.md` (M1 detallado)
 
 | Milestone | Estado | Notas |
 |-----------|--------|-------|
-| **M1 Foundation** | ✅ **100%** | T12 completado — 37 iconos en `Icon.tsx` |
-| **M2 Core Flow** | 🟡 ~55% | Mapa ✅, detalle ✅, cámara/reporte ⬜, auth/API parcial |
-| **M3 Rescue & AI** | ⬜ 0% | — |
-| **M4 Evolution & Polish** | ⬜ 0% | — |
+| **M1 Foundation** | ✅ **100%** | T12 completado — 40+ iconos en `Icon.tsx` |
+| **M2 Core Flow** | ✅ **100%** | Mapa ✅, cámara ✅, reporte ✅, detalle ✅, auth/API real ✅ |
+| **M3 Rescue & AI** | ✅ **100%** | rescue screen ✅, chat IA ✅, plan 5 pasos ✅, viewers socket ✅, zone subscribe ✅ |
+| **M4 Evolution & Polish** | 🟡 60% | FIX-1→6 ✅ · T24/T24b ✅ · Push ⬜ · EAS ⬜ |
 
 **SDK en repo:** Expo **54** (spec/proposal mencionan 56 — actualizar docs cuando subamos SDK).
 
@@ -99,13 +99,13 @@ Spec: [`specs/m2-core-flow/spec.md`](specs/m2-core-flow/spec.md) · Tasks: T15�
 | T16 · Consolidar home + fix rutas + PinDrop | ✅ | `home.tsx` thin shell, rutas corregidas, PinDrop props alineadas |
 | T17 · Icons M2 + lint fixes | ⬜ | 16 iconos nuevos + 0 warnings lint |
 | T17b · Reduced-motion (Reanimated) | ✅ | `ReduceMotion.Never` en `PinDrop` + `MapPinMarker` |
-| T18 · Camera real | ⬜ | `expo-camera` v14 + preview + GPS |
-| T19 · Report screen | ⬜ | RHF + Zod + 7 secciones UI |
-| T20 · Case detail completo | ⬜ | 9 secciones desde `screen-detail.jsx` |
+| T18 · Camera real | ✅ | `expo-camera` v14 + preview + GPS (447 líneas) |
+| T19 · Report screen | ✅ | RHF + Zod + 7 secciones UI, casesApi.create() |
+| T20 · Case detail completo | ✅ | 9 secciones completas (715 líneas) |
 | T21 · API layer | ⚠️ **REEMPLAZADO** | Sustituido por T21b (ver Amendment A1) |
-| T22 · Auth real | ⬜ | 🔴 Blocker — conectar `useAuth` al backend real |
-| T23 · Token refresh | ⬜ | 🔴 Interceptor 401 con retry antes de logout |
-| T21b · API layer real | ⬜ | `cases.ts` contra Postman real + `caseAdapter.ts` |
+| T22 · Auth real | ✅ | `useAuth` conectado al backend — `authApi.login()` + `me()` |
+| T23 · Token refresh | ✅ | Interceptor 401 con queue + retry en `httpClient.ts` |
+| T21b · API layer real | ✅ | `cases.ts` + `caseAdapter.ts` + `backendCase.ts` |
 
 ---
 
@@ -113,35 +113,75 @@ Spec: [`specs/m2-core-flow/spec.md`](specs/m2-core-flow/spec.md) · Tasks: T15�
 
 | Entregable | Estado |
 |------------|--------|
-| Detalle caso completo | ⬜ |
-| "Yo lo rescato" + flujo rescate | ⬜ |
-| WebSocket / live viewers | ⬜ |
-| Chat Lolo AI | ⬜ |
-| Care planner | ⬜ |
+| Rescue screen (tabs Chat + Plan) | ✅ |
+| "Voy por él" + flujo rescate activo | ✅ |
+| WebSocket / live viewers (case:join/leave/viewersCount) | ✅ |
+| Zone subscribe (zone:subscribe / zone:newCase) | ✅ |
+| Chat Lolo AI (useAiChat, streaming, ai:rescueStart) | ✅ |
+| Care planner (rescuePlanSlice, 5 pasos) | ✅ |
+
+## Fidelidad visual — case/[id].tsx
+
+| Gap | Estado | Descripción |
+|-----|--------|-------------|
+| G1 · Hero image eliminado | ✅ | Sin hero 280px — scroll empieza directo |
+| G2 · Stack header nativo | ✅ | `navigation.setOptions` — título + urgency badge |
+| G3 · Status pill standalone | ✅ | Pill antes del main card (excepto avistado) |
+| G4 · Timeline empty state | ✅ | Mensaje explicativo cuando `timeline.length === 0` |
+| G5 · Reporter card separada | ✅ | "REPORTADO POR" en small caps, card propia |
+| G6 · Coming chat btn + ETA | ✅ | `surfaceDeep` 40×40, ETA graceful |
+| G7 · Map placeholder icon | ✅ | `location` (pin) en lugar de `flag` |
+| G8 · Chat btn siempre visible | ✅ | `primarySoft`, siempre habilitado |
+| G9 · EN VIVO condición | ✅ | Solo aparece cuando `viewers > 0` |
+| G10 · Dirección multi-línea | ✅ | Sin `numberOfLines`, distancia/ago graceful |
 
 ---
 
 ## M4 — Evolution & Polish
 
-| Entregable | Estado |
-|------------|--------|
-| Evolución fotos | ⬜ |
-| Push notifications | ⬜ |
-| EAS builds producción | ⬜ |
-| QA checklist final | ⬜ |
+> Planning: [`specs/m4-polish/tasks.md`](specs/m4-polish/tasks.md)
+
+| Entregable | Estado | Task |
+|------------|--------|------|
+| COMMIT-GATE (M2+M3) | ⬜ | pre-M4 — working tree sin commit aún |
+| FIX-1 · Doble postulación "Voy por él" | ✅ | `case/[id].tsx` + `types/case.ts` + adapter |
+| FIX-2 · isOwnCase — reportero no ve CTA | ✅ | `case/[id].tsx` + `types/case.ts` + adapter |
+| FIX-3 · redux-persist + MMKV | ✅ | `store/index.ts` + `mmkvStorage.ts` + `_layout.tsx` |
+| FIX-4 · Historial chat del backend | ✅ | `useAiChat.ts` + `api/chat.ts` + `socketClient.ts` |
+| FIX-5 · Plan de rescate conectado al backend | ✅ | `api/plan.ts` + `rescue.tsx` + `rescuePlanSlice.ts` |
+| FIX-6 · UI chat (TypingDots, VetCards, error) | ✅ | `rescue.tsx` — `TypingDots`, `StreamingBubble`, `VetCardItem`, error row |
+| T24 · `aiPhoto.ts` + `usePhotoAnalysis.ts` | ✅ | `api/aiPhoto.ts` + `hooks/usePhotoAnalysis.ts` |
+| T24b · IA post-foto integrada en `report.tsx` | ✅ | `report.tsx` — spinner + badge + pre-fill |
+| T25 · Evolución pantalla 6 conectada al backend | ⬜ | `evolution.tsx` — aún con `MOCK_TIMELINE` |
+| T25b · `addEvolutionPhoto` en `cases.ts` | ✅ | `cases.ts` — método agregado |
+| T26 · Push notifications infra | ⬜ | `usePushNotifications.ts` — no existe aún |
+| T26b · Deeplink notificación → caso | ⬜ | `_layout.tsx` — no aplicado |
+| T27 · EAS builds producción | ⬜ | post A+B+C |
+| T28 · QA final iOS + Android | ⬜ | último |
 
 ---
 
-## Próximos pasos sugeridos
+## Próximos pasos — M4
 
-1. **T15–T16 (Set 1 M2):** fix crítico — elimina los 5 TS errors y consolida `home.tsx` (Cursor)
-2. **T17 (Set 1 M2):** iconos M2 + 0 warnings lint (Cursor)
-3. **T22 ← nuevo blocker:** auth real contra backend — hacer antes de T18/T19 (sdd-apply)
-4. **T23:** interceptor refresh token (sdd-apply)
-5. **T18–T19 (Set 2 M2):** cámara real + reporte (sdd-apply)
-6. **T20 (Set 2 M2):** detalle completo (Cursor)
-7. **T21b:** API layer contra backend real + adapter (sdd-apply)
-8. **T12 (diferido):** iconos restantes — en paralelo con cualquier task de Cursor
+**M3 está 100% completo.** Flujo completo: mapa → cámara → reporte → detalle → rescate activo → chat IA + plan.
+
+**Planning M4 listo** en `specs/m4-polish/tasks.md` — 3 tracks paralelos + 2 secuenciales.
+
+1. **COMMIT-GATE** — commitear M2+M3 antes de abrir tracks
+2. **Track A** — IA post-foto: `aiPhoto.ts` + integración en `report.tsx` (T24+T24b)
+3. **Track B** — Evolución real: conectar `evolution.tsx` al backend (T25+T25b)
+4. **Track C** — Push notifications + deeplink (T26+T26b)
+5. **T27** — EAS builds producción (post A+B+C)
+6. **T28** — QA final en dispositivo físico iOS + Android
+
+**Backend P0 necesario — documentado en `docs/backend-requirements-chat-rescue.md`:**
+- `reporterId` + `rescuers[].userId` en `GET /cases/:id` → FIX-1/2 ✅ (frontend listo)
+- `GET /cases/:id/conversation` + `POST .../messages` → FIX-4 ✅ (frontend listo)
+- `GET /ai/plan/:caseId` + `PATCH .../stepId` → FIX-5 ✅ (frontend listo)
+- `POST /api/ai/analyze-photo` → T24/T24b ✅ (frontend listo)
+- `GET /api/cases/:id/timeline` con fotos → T25 pendiente
+- `POST /api/cases/:id/evolution` → T25b ✅ (frontend listo)
+- Push token + envío → T26 pendiente
 
 ## Nota: backend
 

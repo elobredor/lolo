@@ -4,6 +4,7 @@ import {
 	Alert,
 	KeyboardAvoidingView,
 	Platform,
+	ScrollView,
 	StyleSheet,
 	Text,
 	TextInput,
@@ -42,60 +43,67 @@ export default function LoginScreen() {
 	return (
 		<SafeAreaView style={styles.safe}>
 			<KeyboardAvoidingView
-				style={styles.container}
-				behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+				style={styles.flex}
+				behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
 			>
-				<View style={styles.header}>
-					<LoloLogo size={48} />
-				</View>
+				<ScrollView
+					contentContainerStyle={styles.container}
+					keyboardShouldPersistTaps="handled"
+					bounces={false}
+					showsVerticalScrollIndicator={false}
+				>
+					<View style={styles.header}>
+						<LoloLogo size={48} />
+					</View>
 
-				<Text style={styles.title}>Iniciar sesión</Text>
+					<Text style={styles.title}>Iniciar sesión</Text>
 
-				<TextInput
-					style={styles.input}
-					placeholder="Email"
-					autoCapitalize="none"
-					autoCorrect={false}
-					keyboardType="email-address"
-					value={email}
-					onChangeText={(t) => {
-						setEmail(t);
-						if (error) clearError();
-					}}
-					editable={!loading}
-				/>
+					<TextInput
+						style={styles.input}
+						placeholder="Email"
+						autoCapitalize="none"
+						autoCorrect={false}
+						keyboardType="email-address"
+						value={email}
+						onChangeText={(t) => {
+							setEmail(t);
+							if (error) clearError();
+						}}
+						editable={!loading}
+					/>
 
-				<TextInput
-					style={styles.input}
-					placeholder="Contraseña"
-					secureTextEntry
-					value={password}
-					onChangeText={(t) => {
-						setPassword(t);
-						if (error) clearError();
-					}}
-					editable={!loading}
-				/>
+					<TextInput
+						style={styles.input}
+						placeholder="Contraseña"
+						secureTextEntry
+						value={password}
+						onChangeText={(t) => {
+							setPassword(t);
+							if (error) clearError();
+						}}
+						editable={!loading}
+					/>
 
-				{error ? <Text style={styles.error}>{error}</Text> : null}
+					{error ? <Text style={styles.error}>{error}</Text> : null}
 
-				<Button
-					label={loading ? 'Ingresando…' : 'Entrar'}
-					onPress={handleSubmit}
-					loading={loading}
-					disabled={loading}
-				/>
+					<Button
+						label={loading ? 'Ingresando…' : 'Entrar'}
+						onPress={handleSubmit}
+						loading={loading}
+						disabled={loading}
+					/>
 
-				<Button
-					label="Explorar sin cuenta"
-					onPress={handleExplore}
-					variant="ghost"
-					disabled={loading}
-				/>
+					<Button
+						label="Explorar sin cuenta"
+						onPress={handleExplore}
+						variant="ghost"
+						disabled={loading}
+					/>
 
-				<Text style={styles.hint}>
-					Modo exploración: entra con datos mock (Explorador Lolo) sin email ni contraseña.
-				</Text>
+					<Text style={styles.hint}>
+						Modo exploración: entra con datos mock (Explorador Lolo) sin email ni contraseña.
+					</Text>
+				</ScrollView>
 			</KeyboardAvoidingView>
 		</SafeAreaView>
 	);
@@ -103,8 +111,9 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
 	safe: { flex: 1, backgroundColor: tokens.color.bg },
+	flex: { flex: 1 },
 	container: {
-		flex: 1,
+		flexGrow: 1,
 		padding: 24,
 		justifyContent: 'center',
 		gap: 12,

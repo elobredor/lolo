@@ -1,6 +1,7 @@
 import { createSlice, createSelector, type PayloadAction } from '@reduxjs/toolkit';
 import type { RootState } from '@/store';
 import type { RescueCase } from '@/types/case';
+import { mergeRescueCase } from '@/utils/mergeRescueCase';
 
 interface CasesState {
 	items:     RescueCase[];
@@ -25,8 +26,11 @@ const casesSlice = createSlice({
 			state.error   = null;
 		},
 		fetchSuccess: (state, action: PayloadAction<RescueCase[]>) => {
-			state.loading   = false;
-			state.items     = action.payload;
+			state.loading = false;
+			state.items = action.payload.map((incoming) => {
+				const existing = state.items.find((c) => c.id === incoming.id);
+				return mergeRescueCase(incoming, existing);
+			});
 			state.lastFetch = Date.now();
 		},
 		fetchError: (state, action: PayloadAction<string>) => {
@@ -43,7 +47,7 @@ const casesSlice = createSlice({
 		upsertCase: (state, action: PayloadAction<RescueCase>) => {
 			const idx = state.items.findIndex((c) => c.id === action.payload.id);
 			if (idx !== -1) {
-				state.items[idx] = action.payload;
+				state.items[idx] = mergeRescueCase(action.payload, state.items[idx]);
 			} else {
 				state.items.push(action.payload);
 			}

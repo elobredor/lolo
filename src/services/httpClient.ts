@@ -98,12 +98,14 @@ httpClient.interceptors.response.use(
 		const message: string =
 			error.response?.data?.message ??
 			(error.code === 'ECONNABORTED'
-				? 'La solicitud tardó demasiado. Intentá de nuevo.'
+				? 'La solicitud tardó demasiado. Intenta de nuevo.'
 				: undefined) ??
-			(!error.response ? 'Sin conexión. Verificá tu red.' : undefined) ??
+			(!error.response ? 'Sin conexión. Verifica tu red.' : undefined) ??
 			error.message ??
 			'Ocurrió un error inesperado.';
 
-		return Promise.reject(new Error(message));
+		const normalized = new Error(message) as Error & { status?: number };
+		if (error.response?.status) normalized.status = error.response.status;
+		return Promise.reject(normalized);
 	},
 );

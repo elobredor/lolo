@@ -1,11 +1,9 @@
-import { authApi }     from './auth';
-import { casesApi }    from './cases';
-import { sightingsApi } from './sightings';
+import { authApi }  from './auth';
+import { casesApi } from './cases';
 
 export const api = {
-	auth:      authApi,
-	cases:     casesApi,
-	sightings: sightingsApi,
+	auth:  authApi,
+	cases: casesApi,
 } as const;
 
 export type Api = typeof api;

@@ -13,9 +13,10 @@ import { useColorScheme } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider as ReduxProvider } from 'react-redux';
+import { PersistGate } from 'redux-persist/integration/react';
 
 import { useAppSelector } from '@/store/hooks';
-import { store } from '@/store';
+import { store, persistor } from '@/store';
 import { ThemeProvider as LoloThemeProvider } from '@/theme/ThemeProvider';
 
 // Reactotron — conditional dev import
@@ -91,7 +92,9 @@ function RootLayoutInner() {
 export default function RootLayout() {
 	return (
 		<ReduxProvider store={store}>
-			<RootLayoutInner />
+			<PersistGate loading={null} persistor={persistor}>
+				<RootLayoutInner />
+			</PersistGate>
 		</ReduxProvider>
 	);
 }

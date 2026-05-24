@@ -24,8 +24,18 @@ export interface ServerToClientEvents {
 	'zone:newCase':       (data: { case: unknown }) => void;
 	'ai:start':           (data: { caseId?: number }) => void;
 	'ai:chunk':           (data: { delta: string }) => void;
-	'ai:done':            (data: { reply: string; model: string; caseId?: number }) => void;
+	'ai:done':            (data: { reply: string; model: string; caseId?: number; messageId?: string }) => void;
 	'ai:error':           (data: { message: string }) => void;
+	'ai:history':         (data: {
+		caseId:   number;
+		messages: Array<{
+			id:        string;
+			role:      'user' | 'assistant';
+			content:   string;
+			cards?:    unknown;
+			createdAt: string;
+		}>;
+	}) => void;
 }
 
 export interface ClientToServerEvents {
@@ -34,7 +44,18 @@ export interface ClientToServerEvents {
 	'case:viewing':     (data: { caseId: number }) => void;
 	'zone:subscribe':   (data: { geohashes: string[] }) => void;
 	'ai:chat':          (data: { caseId?: number; message: string; history?: { role: string; content: string }[] }) => void;
-	'ai:rescueStart':   (data: { caseId: number; location: { lat: number; lng: number; address?: string } }) => void;
+	'ai:rescueStart':   (data: {
+		caseId:   number;
+		location: { lat: number; lng: number; address?: string };
+		/** Enriched case context — gives the AI real info about the animal */
+		caseContext?: {
+			name:        string;
+			description: string;
+			status:      string;
+			urgency:     string;
+			species:     string;
+		};
+	}) => void;
 }
 
 export type LotoSocket = Socket<ServerToClientEvents, ClientToServerEvents>;

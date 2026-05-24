@@ -14,6 +14,7 @@
       },
       "infoPlist": {
         "NSCameraUsageDescription": "Lolo necesita la cámara para tomar la foto del can.",
+        "NSMicrophoneUsageDescription": "Lolo usa la cámara; el micrófono es requerido por el sistema.",
         "NSLocationWhenInUseUsageDescription": "Lolo registra dónde encontraste al can.",
         "NSPhotoLibraryUsageDescription": "Lolo necesita acceso a tu galería."
       }
@@ -33,6 +34,9 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "CAMERA",
+        "RECORD_AUDIO",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION"
       ]
@@ -56,7 +60,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Lolo necesita la cámara para tomar la foto del can."
+          "cameraPermission": "Lolo necesita la cámara para tomar la foto del can.",
+          "microphonePermission": "Lolo usa la cámara; el micrófono es requerido por el sistema.",
+          "recordAudioAndroid": true
         }
       ],
       [

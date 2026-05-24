@@ -1,0 +1,31 @@
+---
+description: Español neutro latinoamericano en textos de UI, copy y documentación
+alwaysApply: true
+---
+
+# Español neutro (no argentino)
+
+Todo texto visible para el usuario, copy de producto, notificaciones, placeholders, mensajes de error y documentación de specs debe usar **español neutro latinoamericano**.
+
+## Usar
+
+- **Tú** con conjugación estándar: *puedes*, *tienes*, *quieres*, *estás*
+- **Aquí** en lugar de *acá*
+- Imperativo estándar: *copia*, *corre*, *pega*, *edita*
+
+## Evitar (español rioplatense / voseo)
+
+- *Vos*, *podés*, *tenés*, *querés*, *sabés*, *hacés*, *decís*, *venís*
+- Imperativos en voseo: *copiá*, *corrés*, *pegás*, *editá*, *mirá*, *andá*
+- Modismos argentinos: *che*, *laburo*, *posta*, *boludo*, *quilombo*, *bondi*, etc.
+
+## Ejemplos
+
+| ❌ Argentino | ✅ Neutro |
+|-------------|----------|
+| Vos reportaste este caso | Reportaste este caso |
+| podés editarlo | puedes editarlo |
+| ¿Podés subir una foto? | ¿Puedes subir una foto? |
+| estoy acá para ayudarte | estoy aquí para ayudarte |
+
+Los comentarios de código pueden ser en español neutro; prioridad máxima en strings de UI y docs que se copian al producto.

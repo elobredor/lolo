@@ -9,10 +9,11 @@ export type CaseStatus =
 	| 'adoptado';
 
 export interface CaseComing {
-	name: string;
-	avatar: string;
-	eta: string;
-	mode: string;
+	userId?: string | number;
+	name:    string;
+	avatar:  string;
+	eta:     string;
+	mode:    string;
 }
 
 export interface CaseTimelineEvent {
@@ -20,6 +21,26 @@ export interface CaseTimelineEvent {
 	who:    string;
 	action: string;
 	icon:   'report' | 'eye' | 'run' | 'check' | 'home' | 'med';
+}
+
+/** Foto del mosaico de evolución (Pantalla 6) */
+export interface EvolutionPhoto {
+	day:      number;
+	tag?:     string;
+	uri:      string;
+	wide?:    boolean;
+	big?:     boolean;
+	caption?: string;
+}
+
+/** Comentario en el feed de la comunidad (Pantalla 6) */
+export interface CaseFeedComment {
+	id?:      string;
+	author?:  string;
+	user?:    string;
+	avatar?:  string;
+	text:     string;
+	ago?:     string;
 }
 
 export interface RescueCase {
@@ -34,6 +55,7 @@ export interface RescueCase {
 	ago: string;
 	reporter: string;
 	reporterAvatar: string;
+	reporterId?: string | number;
 	description: string;
 	viewers: number;
 	comingCount: number;

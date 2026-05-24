@@ -27,7 +27,7 @@ interface LoginInput {
  * Hook de autenticación.
  *
  * Por ahora hace **fake auth**: cualquier email+password no vacíos
- * devuelven un userData de prueba. Cuando tengas backend, reemplazá
+ * devuelven un userData de prueba. Cuando tengas backend, reemplaza
  * el bloque marcado con `// TODO: backend` por una llamada a
  * `api.auth.login({ email, password })`.
  */

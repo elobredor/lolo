@@ -45,43 +45,49 @@ export function useLocation() {
 		let cancelled = false;
 
 		(async () => {
-			const { status } = await Location.requestForegroundPermissionsAsync();
-			if (cancelled) return;
+			try {
+				const { status } = await Location.requestForegroundPermissionsAsync();
+				if (cancelled) return;
 
-			if (status !== 'granted') {
-				setState(s => ({ ...s, permissionGranted: false, loading: false }));
-				return;
+				if (status !== 'granted') {
+					setState(s => ({ ...s, permissionGranted: false, loading: false }));
+					return;
+				}
+
+				setState(s => ({ ...s, permissionGranted: true }));
+
+				// Posición inicial rápida
+				const initial = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+				if (cancelled) return;
+
+				const addr = await reverseGeocode(initial.coords.latitude, initial.coords.longitude);
+				if (cancelled) return;
+
+				setState(s => ({
+					...s,
+					coords:  { latitude: initial.coords.latitude, longitude: initial.coords.longitude },
+					address: addr ?? s.address,
+					loading: false,
+				}));
+
+				// Watch continuo — actualiza cada ~5 m
+				watchRef.current = await Location.watchPositionAsync(
+					{ accuracy: Location.Accuracy.Balanced, distanceInterval: 5 },
+					async (loc) => {
+						if (cancelled) return;
+						setState(s => ({
+							...s,
+							coords: { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
+						}));
+						const a = await reverseGeocode(loc.coords.latitude, loc.coords.longitude);
+						if (!cancelled && a) setState(s => ({ ...s, address: a }));
+					},
+				);
+			} catch {
+				// Permiso concedido pero ubicación no disponible (simulador, GPS apagado, etc.)
+				if (cancelled) return;
+				setState(s => ({ ...s, loading: false }));
 			}
-
-			setState(s => ({ ...s, permissionGranted: true }));
-
-			// Posición inicial rápida
-			const initial = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-			if (cancelled) return;
-
-			const addr = await reverseGeocode(initial.coords.latitude, initial.coords.longitude);
-			if (cancelled) return;
-
-			setState(s => ({
-				...s,
-				coords:  { latitude: initial.coords.latitude, longitude: initial.coords.longitude },
-				address: addr ?? s.address,
-				loading: false,
-			}));
-
-			// Watch continuo — actualiza cada ~5 m
-			watchRef.current = await Location.watchPositionAsync(
-				{ accuracy: Location.Accuracy.Balanced, distanceInterval: 5 },
-				async (loc) => {
-					if (cancelled) return;
-					setState(s => ({
-						...s,
-						coords: { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
-					}));
-					const a = await reverseGeocode(loc.coords.latitude, loc.coords.longitude);
-					if (!cancelled && a) setState(s => ({ ...s, address: a }));
-				},
-			);
 		})();
 
 		return () => {

@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { fetchStart, fetchSuccess, fetchError } from '@/store/slices/casesSlice';
 import { casesApi } from '@/services/api/cases';
-import { MOCK_CASES } from '@/mocks/cases';
 import type { RescueCase } from '@/types/case';
 
 const STALE_MS   = 30_000;   // refetch if data is older than 30 s
@@ -36,16 +35,12 @@ export function useCases(lat: number, lng: number): UseCasesReturn {
 		dispatch(fetchStart());
 		try {
 			const data = await casesApi.getNearby(latitude, longitude, RADIUS_KM);
-			// If backend returns nothing, fall back to mocks so map is never empty
-			dispatch(fetchSuccess(data.length > 0 ? data : MOCK_CASES));
+			dispatch(fetchSuccess(data));
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Error cargando casos';
 			dispatch(fetchError(msg));
-			// On error, keep existing items — don't blank the map
-			// If first load, populate with mocks
-			if (items.length === 0) dispatch(fetchSuccess(MOCK_CASES));
 		}
-	}, [dispatch, items.length]);
+	}, [dispatch]);
 
 	useEffect(() => {
 		const coords     = lastCoordsRef.current;
@@ -59,7 +54,7 @@ export function useCases(lat: number, lng: number): UseCasesReturn {
 	}, [lat, lng, fetch, lastFetch]);
 
 	return {
-		cases:   items.length > 0 ? items : MOCK_CASES,
+		cases:   items,
 		loading,
 		error,
 		refresh: fetch,

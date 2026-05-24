@@ -3,9 +3,9 @@
 
 > Este archivo es la instrucción completa para Cursor.
 > Cada task es independiente. Hacelas en orden: T15 → T17 → T20 → T21.
-> Después de cada task: corrés `npx tsc --noEmit` y `npx expo lint`. Cero errores antes de pasar a la siguiente.
+> Después de cada task: corre `npx tsc --noEmit` y `npx expo lint`. Cero errores antes de pasar a la siguiente.
 >
-> Tasks que NO están acá (T16, T18, T19) las maneja pi con sdd-apply — no las toques.
+> Tasks que NO están aquí (T16, T18, T19) las maneja pi con sdd-apply — no las toques.
 
 ---
 
@@ -604,7 +604,7 @@ export type Api = typeof api;
 
 ## Checklist de entrega
 
-Cuando termines los 4 tasks, corrés esto y pegás el output acá:
+Cuando termines los 4 tasks, corre esto y pega el output aquí:
 
 ```bash
 npx tsc --noEmit && echo "TS: OK" || echo "TS: ERRORS"
