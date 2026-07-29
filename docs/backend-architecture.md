@@ -1,0 +1,507 @@
+# Arquitectura de backend objetivo
+
+> **Fecha:** 2026-07-28
+> **Qué es:** el backend que Lolo debería tener. No es una migración conservadora: donde el contrato actual estorba, se cambia.
+> **Qué conserva:** las entidades del dominio, el vocabulario en español, el envelope `{ data }` y el modelo de autenticación. Lo que se rediseña es cómo se representan el estado, las fotos y los participantes.
+> **Documentos hermanos:** `backend-contract.md` (lo que el cliente consume hoy) · `flujo-datos.md` (dónde se rompe el flujo).
+
+---
+
+## 1. Los seis huecos que este diseño resuelve
+
+| | Hueco | Síntoma para el usuario |
+|---|---|---|
+| **A** | La máquina de estados se corta en `en_rescate` | Las fotos del animal rescatado son inalcanzables |
+| **B** | Las fotos tienen tres mecanismos distintos y ninguna entidad común | El mosaico de evolución es mock; el cierre de ciclo manda una ruta local |
+| **C** | Los contadores no pueden decrecer | "3 rescatistas van en camino" aunque todos cancelaron |
+| **D** | El servidor manda strings ya formateados | "hace 2 min" durante horas; el ETA nunca cuenta hacia atrás |
+| **E** | `rescuers[]` no modela roles ni estados | No se sabe quién es el hogar temporal, la veterinaria ni el adoptante |
+| **F** | El plan de rescate vive en el cliente | El usuario B hereda el progreso del usuario A |
+
+---
+
+## 2. Principios
+
+| # | Principio | Consecuencia práctica |
+|---|---|---|
+| **P1** | El log de eventos es la fuente de verdad. `cases.status` es una materialización recalculable | Una inconsistencia se repara re-derivando, no parchando filas |
+| **P2** | Los estados tempranos se **derivan**; los tardíos se **enclavan** | Los contadores bajan solos; los hitos no retroceden por accidente |
+| **P3** | El servidor manda dato crudo; el cliente decide la presentación | Los tiempos relativos y las distancias dejan de congelarse |
+| **P4** | La idempotencia es estructural, no un header opcional | Entrar y salir de la pantalla de rescate no ensucia nada |
+| **P5** | Un identificador de usuario, uno solo, en todo el sistema | Se acaban los falsos "¡Vas en camino!" |
+
+### P2 en concreto
+
+```
+status(case) =
+  adopted_at  IS NOT NULL                      → 'adoptado'        ┐
+  fostered_at IS NOT NULL                      → 'hogar_temporal'  ├ ENCLAVADOS
+  rescued_at  IS NOT NULL                      → 'rescatado'       ┘
+  ∃ participante(rescatista, state='en_sitio')  → 'en_rescate'     ┐
+  ∃ participante(rescatista, state='en_camino') → 'en_camino'      ├ DERIVADOS
+  else                                          → 'avistado'       ┘
+```
+
+**Derivados (1–3):** se recalculan en cada mutación de `case_participants`, dentro de la misma transacción. Bajan solos. Esto es lo que hace que el hueco **C** desaparezca sin heurísticas en el cliente: si los tres rescatistas cancelan, el caso vuelve a `avistado` porque no queda nadie que sostenga el estado.
+
+**Enclavados (4–6):** los declara un actor con un evento explícito y no retroceden por derivación. Solo se revierten con `POST /cases/:id/reopen`, ventana de 30 minutos, mismo actor o moderador.
+
+`recomputeCaseStatus(caseId)` corre dentro de cualquier transacción que toque participantes o latches, y un job nocturno la re-corre sobre casos abiertos como red de seguridad.
+
+---
+
+## 3. Modelo de datos
+
+### 3.1 Qué se conserva, qué se extiende, qué es nuevo
+
+| Tabla | Estado | Nota |
+|---|---|---|
+| `users` | se conserva | `id` es el identificador único de P5 |
+| `cases` | **se extiende** | columnas nuevas abajo |
+| `conversations`, `conversation_messages` | se conservan | ya están bien modeladas |
+| `case_events` | **nueva** | reemplaza `timeline[]` embebido |
+| `case_media` | **nueva** | reemplaza `photos[]` + `/evolution` + `finalPhoto` |
+| `case_participants` | **nueva** | reemplaza `rescuers[]` |
+| `rescue_plans`, `rescue_plan_steps` | **nuevas** | normalizan el plan, keyed por `(case, user)` |
+| `organizations`, `case_custodies`, `vet_visits`, `adoptions` | **nuevas** | fase post-rescate |
+| `case_stories`, `case_reactions`, `case_comments` | **nuevas** | comunidad |
+| `request_idempotency` | **nueva** | soporte de P4 para multipart |
+
+### 3.2 `cases` — extensión
+
+Se usa `TEXT + CHECK` en vez de `ENUM` de Postgres: los tipos van a cambiar y `ALTER TYPE` no permite quitar valores.
+
+```sql
+ALTER TABLE cases
+  ADD COLUMN urgency        TEXT NOT NULL DEFAULT 'observacion'
+       CHECK (urgency IN ('critico','urgente','observacion')),
+  ADD COLUMN species        TEXT NOT NULL DEFAULT 'perro'
+       CHECK (species IN ('perro','gato','otro')),
+  ADD COLUMN tags           TEXT[] NOT NULL DEFAULT '{}',
+  ADD COLUMN address        TEXT,
+
+  -- Materialización derivable (§2). La verdad está en case_events.
+  ADD COLUMN status         TEXT NOT NULL DEFAULT 'avistado'
+       CHECK (status IN ('avistado','en_camino','en_rescate',
+                         'rescatado','hogar_temporal','adoptado')),
+
+  -- Desenlace: eje INDEPENDIENTE de status (ver §4.2)
+  ADD COLUMN resolution     TEXT
+       CHECK (resolution IN ('no_encontrado','fallecido','falsa_alarma','duplicado')),
+
+  -- Latches: timestamps, no booleanos
+  ADD COLUMN rescued_at     TIMESTAMPTZ,
+  ADD COLUMN fostered_at    TIMESTAMPTZ,
+  ADD COLUMN adopted_at     TIMESTAMPTZ,
+  ADD COLUMN closed_at      TIMESTAMPTZ,
+
+  -- Origen del "Día N": el servidor da el ancla, el cliente calcula
+  ADD COLUMN care_anchor_at TIMESTAMPTZ,
+
+  ADD COLUMN cover_media_id UUID,
+  ADD COLUMN viewers_count  INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN coming_count   INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN last_event_seq BIGINT  NOT NULL DEFAULT 0,
+  ADD COLUMN geog           geography(Point,4326)
+       GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lng, lat),4326)::geography) STORED;
+
+CREATE INDEX ix_cases_geog    ON cases USING GIST (geog);
+CREATE INDEX ix_cases_geohash ON cases (geohash);
+CREATE INDEX ix_cases_open    ON cases (status, urgency, created_at DESC)
+  WHERE status IN ('avistado','en_camino','en_rescate');
+
+-- Invariantes de la máquina de estados, a nivel de datos
+ALTER TABLE cases
+  ADD CONSTRAINT ck_case_latch_order CHECK (
+    (fostered_at IS NULL OR rescued_at IS NOT NULL) AND
+    (adopted_at  IS NULL OR rescued_at IS NOT NULL) AND
+    (closed_at   IS NULL OR rescued_at IS NOT NULL)
+  );
+```
+
+### 3.3 `case_events` — fuente de verdad
+
+```sql
+CREATE TABLE case_events (
+  id              BIGSERIAL PRIMARY KEY,
+  case_id         BIGINT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  seq             BIGINT NOT NULL,          -- monótono POR CASO
+  type            TEXT   NOT NULL,
+  actor_user_id   BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  actor_role      TEXT,
+  status_before   TEXT,
+  status_after    TEXT,
+  payload         JSONB  NOT NULL DEFAULT '{}'::jsonb,
+  visibility      TEXT   NOT NULL DEFAULT 'publico'
+                  CHECK (visibility IN ('publico','participantes','interno')),
+  idempotency_key TEXT,
+  occurred_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  UNIQUE (case_id, seq),
+  UNIQUE (case_id, type, actor_user_id, idempotency_key)
+);
+
+CREATE INDEX ix_events_case_seq  ON case_events (case_id, seq DESC);
+CREATE INDEX ix_events_public    ON case_events (case_id, seq) WHERE visibility = 'publico';
+```
+
+**Asignación de `seq`:** dentro de la transacción, `SELECT last_event_seq + 1 FROM cases WHERE id = $1 FOR UPDATE`. Serializa las escrituras por caso —aceptable para este volumen— y regala orden total para el realtime: el cliente puede pedir "dame todo desde `seq > N`" tras una reconexión.
+
+**Catálogo de tipos y su icono:**
+
+| `type` | `icon` | Qué registra |
+|---|---|---|
+| `reporte` | `flag` | Alguien reportó el avistamiento |
+| `en_camino` | `walking` | Un rescatista se postuló |
+| `cancelo_camino` | `walking` | Un rescatista canceló |
+| `llegada` | `check` | Un rescatista llegó al sitio |
+| `rescatado` | `check` | El animal está a salvo |
+| `custodia_asignada` | `home` | Entró a hogar temporal o refugio |
+| `hogar_temporal` | `home` | Transición de estado |
+| `atencion_vet` | `med` | Visita veterinaria registrada |
+| `foto_evolucion` | `eye` | Se subió una foto de seguimiento |
+| `adoptado` | `home` | Adopción completada |
+| `historia_publicada` | `home` | Se cerró el ciclo |
+| `caso_reabierto` | `flag` | Se revirtió un latch |
+| `caso_cerrado` | `flag` | Desenlace sin rescate |
+
+⚠️ **Regla de compatibilidad:** el cliente mapea `eventType → icono` con un diccionario cerrado y cae a `BACKEND_ICON_MAP[icon]` si no hay match ([caseAdapter.ts:40-49](../src/services/api/adapters/caseAdapter.ts#L40-L49)). Todo tipo nuevo **debe** venir con un `icon` dentro de `{flag, walking, run, eye, check, home, med, shield}`, o el evento aparece con la banderita de "reporte" y ensucia la bitácora.
+
+### 3.4 `case_media` — una sola entidad de fotos
+
+```sql
+CREATE TABLE case_media (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  case_id         BIGINT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+
+  kind            TEXT NOT NULL
+                  CHECK (kind IN ('reporte','evolucion','cierre','evidencia_vet')),
+
+  event_id        BIGINT REFERENCES case_events(id) ON DELETE SET NULL,
+
+  storage_key     TEXT NOT NULL,
+  url             TEXT NOT NULL,            -- absoluta, pública, sin auth (expo-image)
+  thumb_url       TEXT,
+  mime_type       TEXT NOT NULL
+                  CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
+
+  -- Dimensiones intrínsecas: REEMPLAZAN a big/wide
+  width_px        INTEGER,
+  height_px       INTEGER,
+  bytes           INTEGER,
+
+  caption         TEXT,
+  label           TEXT,                     -- 'Primer día', 'Vet' — contenido, no layout
+  sort_index      INTEGER NOT NULL DEFAULT 0,
+  uploaded_by     BIGINT NOT NULL REFERENCES users(id),
+  captured_at     TIMESTAMPTZ,              -- EXIF si existe
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  status          TEXT NOT NULL DEFAULT 'listo'
+                  CHECK (status IN ('pendiente','listo','rechazado')),
+  moderation_note TEXT,
+  idempotency_key TEXT,
+
+  UNIQUE (case_id, idempotency_key)
+);
+
+ALTER TABLE cases ADD CONSTRAINT fk_cases_cover
+  FOREIGN KEY (cover_media_id) REFERENCES case_media(id) ON DELETE SET NULL;
+
+CREATE INDEX ix_media_case_kind ON case_media (case_id, kind, sort_index, created_at);
+CREATE UNIQUE INDEX ux_media_one_cierre ON case_media (case_id) WHERE kind = 'cierre';
+```
+
+Los tres mecanismos colapsan:
+
+| Hoy | Objetivo |
+|---|---|
+| `POST /cases` multipart `photos` | `case_media(kind='reporte')` + evento `reporte` |
+| `POST /cases/:id/evolution` | `case_media(kind='evolucion')` + evento `foto_evolucion` |
+| `POST /cases/:id/close` con `finalPhoto` | `case_media(kind='cierre')` + evento `historia_publicada` |
+| `cases.photos[]` / `photoUrls[]` | proyección de `kind='reporte'` ordenada por `sort_index` |
+
+**Por qué `width_px`/`height_px` en vez de `big`/`wide`:** `big` y `wide` son decisiones de layout de un mosaico concreto. Si mañana el diseño cambia a tres columnas, la API queda mintiendo. Las dimensiones son un hecho de la imagen; el cliente decide qué hacer con ellas.
+
+### 3.5 `case_participants` — roles y estados
+
+```sql
+CREATE TABLE case_participants (
+  id            BIGSERIAL PRIMARY KEY,      -- este es el `rescuers[].id` del payload
+  case_id       BIGINT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+  role          TEXT NOT NULL CHECK (role IN
+                ('reportante','rescatista','hogar_temporal',
+                 'veterinaria','adoptante','seguidor')),
+
+  state         TEXT NOT NULL DEFAULT 'interesado' CHECK (state IN
+                ('interesado','en_camino','en_sitio','completado','cancelado')),
+
+  -- CRUDOS: segundos y metros
+  eta_seconds   INTEGER,
+  eta_source    TEXT CHECK (eta_source IN ('declarado','estimado')),
+  travel_mode   TEXT CHECK (travel_mode IN ('a_pie','bici','moto','carro','otro')),
+  distance_m    INTEGER,
+
+  joined_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  coming_at     TIMESTAMPTZ,
+  arrived_at    TIMESTAMPTZ,
+  completed_at  TIMESTAMPTZ,
+  cancelled_at  TIMESTAMPTZ,
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+  UNIQUE (case_id, user_id, role)           -- idempotencia natural de /coming
+);
+
+CREATE INDEX ix_part_active ON case_participants (case_id, role, state)
+  WHERE state IN ('en_camino','en_sitio');
+CREATE UNIQUE INDEX ux_part_reportante ON case_participants (case_id)
+  WHERE role = 'reportante';
+```
+
+⚠️ **Trampa de identidad (hueco E).** El cliente hace `userId: r.userId ?? r.id` ([caseAdapter.ts:77](../src/services/api/adapters/caseAdapter.ts#L77)). Si `userId` falta, compara el **id de la fila de participante** contra el id del usuario autenticado y da falsos positivos: el botón dice "¡Vas en camino!" en el caso de otra persona. `rescuers[].userId` es **obligatorio siempre** y debe ser el mismo identificador que devuelve `/auth/me`.
+
+### 3.6 Plan de rescate
+
+```sql
+CREATE TABLE rescue_plans (
+  id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  case_id          BIGINT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+  user_id          BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  template_version TEXT NOT NULL DEFAULT 'v1',
+  source           TEXT NOT NULL DEFAULT 'plantilla' CHECK (source IN ('plantilla','ia')),
+  current_step     INTEGER NOT NULL DEFAULT 0,     -- índice base 0
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (case_id, user_id)                        -- ← resuelve el hueco F
+);
+
+CREATE TABLE rescue_plan_steps (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  plan_id             UUID NOT NULL REFERENCES rescue_plans(id) ON DELETE CASCADE,
+  step_key            TEXT NOT NULL,              -- 'approach', 'assess', …
+  title               TEXT NOT NULL,
+  description         TEXT NOT NULL,
+  icon                TEXT NOT NULL
+                      CHECK (icon IN ('hand','eye','shield','vet','run')),
+  status              TEXT NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('done','active','next','pending','skipped')),
+  sort_index          INTEGER NOT NULL,
+  triggers_transition TEXT,                       -- 'rescatado' en el último paso
+  completed_at        TIMESTAMPTZ,
+  UNIQUE (plan_id, step_key)
+);
+```
+
+`triggers_transition` es la pieza que cierra el hueco **A** sin depender de que el cliente se acuerde: al marcar `done` el último paso, el servidor dispara la transición a `rescatado` en la misma transacción.
+
+### 3.7 Post-rescate y comunidad
+
+Resumen —el DDL completo sigue el mismo patrón:
+
+| Tabla | Claves | Para qué |
+|---|---|---|
+| `organizations` | `kind ∈ (veterinaria, refugio, fundacion, tienda)`, `geog`, `hours JSONB`, `is_ally` | Alimenta las cards de la IA con datos reales y el `open` calculado server-side |
+| `case_custodies` | `kind`, `holder_user_id` \| `organization_id`, `started_at`, `ended_at`, `end_reason` | Quién tiene al animal ahora. Índice único parcial sobre custodia activa |
+| `vet_visits` | `visit_at`, `diagnosis`, `cost_cents`, `invoice_media_id` | Historia clínica y base de las donaciones |
+| `adoptions` | `status ∈ (solicitada…completada)`, único parcial sobre `completada` | Solicitudes de adopción |
+| `case_stories` | `case_id` único, `cover_media_id`, `published_at` | La historia que se comparte al cerrar el ciclo |
+| `case_reactions`, `case_comments` | apuntan al **caso**, con `media_id` opcional | La gente reacciona durante la evolución, antes del cierre; la historia solo lo agrega |
+
+---
+
+## 4. Máquina de estados
+
+### 4.1 Tabla de transiciones
+
+| # | Transición | Endpoint | Quién | Efecto | Evento | Socket |
+|---|---|---|---|---|---|---|
+| **T0** | ∅ → `avistado` | `POST /cases` | autenticado | crea caso + participante `reportante` + media `reporte` | `reporte` | `zone:newCase` |
+| **T1** | → `en_camino` | `POST /cases/:id/coming` | cualquiera, **incluido el reportante** | upsert participante `(rescatista, en_camino)` | `en_camino` (solo la 1ª vez del usuario) | `case:newComing` · `case:comingChanged` · `case:statusChanged` |
+| **T2** | → `avistado` | `DELETE /cases/:id/coming` ⭐ | el propio usuario | `state='cancelado'` + recompute | `cancelo_camino` | `case:cancelComing` · `case:comingChanged` · `case:statusChanged` solo si no queda nadie |
+| **T3** | → `en_rescate` | `POST /cases/:id/arrived` | cualquiera | **auto-crea el `coming`** si falta; `state='en_sitio'` | `llegada` | `case:statusChanged` · `case:comingChanged` |
+| **T4** | → `rescatado` | `POST /cases/:id/rescue` | quien está en sitio, el reportante o moderador | `rescued_at`, `care_anchor_at`, participantes → `completado` | `rescatado` | `case:statusChanged` · `case:rescued` |
+| **T5** | → `hogar_temporal` | `POST /cases/:id/foster-home` | quien rescató, reportante o el propio hogar | crea custodia + `fostered_at` | `custodia_asignada` · `hogar_temporal` | `case:statusChanged` |
+| **T6** | → `adoptado` | `POST /cases/:id/adopted` | custodio, rescatista, reportante o moderador | `adoptions='completada'`, `adopted_at`, cierra custodia | `adoptado` | `case:statusChanged` |
+| **T7** | historia publicada | `POST /cases/:id/close` **multipart** | reportante o rescatista principal | media `cierre` + `case_stories` + `closed_at` | `historia_publicada` | `case:storyPublished` |
+| **T8** | desenlace | `POST /cases/:id/resolve` ⭐ | reportante o moderador | escribe `resolution` + `closed_at` | `caso_cerrado` | `case:statusChanged` |
+| **T9** | revertir | `POST /cases/:id/reopen` ⭐ | mismo actor (30 min) o moderador | anula el latch + recompute | `caso_reabierto` | `case:statusChanged` |
+
+**Precondición general:** T1–T3 solo aplican si el caso no está enclavado. T4–T7 exigen el latch anterior (ver `ck_case_latch_order`).
+
+### 4.2 Por qué `resolution` no es un `status`
+
+`no_encontrado`, `fallecido`, `falsa_alarma` y `duplicado` **no son estados del rescate**: son desenlaces. Un caso puede estar `rescatado` y semanas después tener resolución `fallecido`; son dos preguntas distintas sobre el mismo caso.
+
+Mezclarlas en un solo enum obligaría a inventar estados que no ordenan nada (`rescatado_pero_fallecido`) y rompería el cliente: `adaptBackendCase` degrada cualquier valor desconocido a `'avistado'` ([caseAdapter.ts:68-70](../src/services/api/adapters/caseAdapter.ts#L68-L70)), así que un caso marcado "no encontrado" **reviviría en el mapa** con la barra de "Yo lo rescato" activa.
+
+**Los seis valores de `status` no se amplían.** Nunca.
+
+### 4.3 Quién dispara `rescatado` — doble camino a propósito
+
+1. **Server-side:** el `PATCH` que marca `done` el último paso del plan dispara T4, porque ese paso lleva `triggers_transition='rescatado'`.
+2. **Explícito:** el cliente llama `POST /cases/:id/rescue` al completar el plan.
+
+Ambos son idempotentes, así que ejecutar los dos no duplica nada. La redundancia es deliberada: el plan se puede saltar entero, y el rescate igual tiene que poder declararse.
+
+### 4.4 Idempotencia (P4)
+
+| Tipo de operación | Mecanismo | Resultado de la 2ª llamada |
+|---|---|---|
+| Participantes (`coming`, `arrived`, cancelar) | `UNIQUE (case_id, user_id, role)` | `200` con el mismo cuerpo. **Nunca `409`** |
+| Latches (`rescue`, `foster-home`, `adopted`, `close`) | timestamp ya seteado | `200` con el estado actual, sin evento nuevo |
+| Eventos | `UNIQUE (case_id, type, actor_user_id, idempotency_key)` | se descarta el duplicado |
+| Multipart (`POST /cases`, media, `close`) | header `Idempotency-Key`, cacheado 24 h | replay de la respuesta original |
+
+**Caso concreto:** la pantalla de rescate llama `coming` + `arrived` en cada montaje. Entrar, salir y volver tres veces produce **3 × `200`, un participante, dos eventos** (`en_camino` y `llegada`).
+
+**Orden invertido:** `arrived` sin `coming` previo **crea el `coming` implícitamente** en la misma transacción. El cliente los llama en secuencia y el primero puede fallar por red.
+
+---
+
+## 5. Superficie de API
+
+Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `message` legible en español neutro: el interceptor lo muestra tal cual al usuario.
+
+### 5.1 Sin cambios
+
+| Método | Ruta |
+|---|---|
+| POST | `/auth/login` · `/auth/register` · `/auth/refresh` · `/auth/logout` |
+| GET | `/auth/me` — unificado en `{ data }`; `id` debe coincidir con `reporterId` y `rescuers[].userId` |
+| POST | `/cases/:id/coming` · `/arrived` · `/rescue` · `/foster-home` · `/adopted` |
+| GET | `/cases/:id/conversation` · POST `/cases/:id/conversation/messages` |
+| GET | `/ai/plan/:caseId` · PATCH `/ai/plan/:caseId/:stepId` |
+
+### 5.2 Cambian de contrato
+
+| Ruta | Cambio |
+|---|---|
+| `GET /cases/:id` | Agrega `distanceM`, `tags[]`, `reporter{id,name,avatar}`, `viewersCount`, `comingCount`, `careAnchorAt`, `lastSeq`, `capabilities[]`. `timeline[].t` → `occurredAt` ISO. `rescuers[].eta` → `etaSeconds` + `travelMode` |
+| `GET /cases/nearby` | Agrega `distanceM` y `comingCount`. Acepta filtros `urgency` y `status` |
+| `POST /cases` | Acepta `photo` y `photos`. `tags` normalizados a snake_case. Devuelve el caso completo |
+| `POST /cases/:id/coming` | Acepta body `{ etaSeconds?, travelMode? }` |
+| `POST /cases/:id/close` | Pasa a **multipart**: `photo` (archivo) + `caption`. Se acabó la URI local en JSON |
+| `GET /cases/:id/timeline` | **Se renombra** a `GET /cases/:id/evolution`. Devuelve `Media[]` sin `day`/`big`/`wide` |
+| `PATCH /ai/plan/:caseId/:stepId` | Acepta `skipped`. Puede disparar T4 |
+
+### 5.3 Nuevos
+
+| Método | Ruta | Para qué |
+|---|---|---|
+| DELETE | `/cases/:id/coming` | Cancelar "voy por él" — cierra el hueco C |
+| POST | `/cases/:id/resolve` | Desenlace sin rescate |
+| POST | `/cases/:id/reopen` | Revertir un latch |
+| GET | `/cases/:id/events?since=<seq>` | Bitácora paginada y resincronización tras reconexión |
+| POST | `/cases/:id/media` | Subida unificada con `kind` |
+| GET | `/cases/:id/media?kind=` | Galería filtrable |
+| POST | `/cases/:id/vet-visit` | Registrar atención veterinaria |
+| GET/POST | `/cases/:id/comments` · `/reactions` | Comunidad real en vez de mocks |
+| GET | `/stories?cursor=` | Feed público de historias |
+| POST | `/users/push-token` | Registro de Expo Push Token |
+
+### 5.4 `capabilities` — qué puede hacer *este* usuario en *este* caso
+
+`GET /cases/:id` devuelve la lista de acciones permitidas, calculada server-side:
+
+```json
+"capabilities": ["coming", "cancel_coming", "chat"]
+```
+
+Así el cliente deja de reimplementar las reglas de autorización con comparaciones de id, que es justo donde hoy se equivoca. La UI muestra u oculta CTAs leyendo esta lista.
+
+---
+
+## 6. Socket.IO
+
+### 6.1 Se conservan
+
+`case:join` · `case:leave` · `zone:subscribe` · `ai:chat` · `ai:rescueStart` · `case:viewersCount` · `case:newComing` · `case:cancelComing` · `case:statusChanged` · `case:rescued` · `zone:newCase` · `ai:start` · `ai:chunk` · `ai:done` · `ai:error` · `ai:history`
+
+### 6.2 Payloads que cambian
+
+| Evento | Cambio |
+|---|---|
+| `case:newComing` | Agrega `name`, `avatar`, `etaSeconds`, `travelMode`, `comingCount` |
+| `case:statusChanged` | Agrega `seq` para ordenar contra `GET /events?since=` |
+| `ai:done` | `messageId` pasa a **obligatorio**; `cards` se declara en el tipo |
+| `zone:newCase` | El caso viene con el shape completo de `GET /cases/:id` |
+
+### 6.3 Nuevos
+
+| Evento | Payload | Para qué |
+|---|---|---|
+| `case:comingChanged` | `{ caseId, comingCount, rescuers[] }` | Contador que **sí puede bajar a 0** |
+| `case:storyPublished` | `{ caseId, storyId }` | Cierre del ciclo en vivo |
+| `case:mediaAdded` | `{ caseId, media }` | Foto de evolución sin refetch |
+| `zone:caseUpdated` | `{ case }` | El pin cambia de estado sin recargar el mapa |
+| `ai:planUpdated` | `{ caseId, plan }` | La IA ajusta el plan durante la conversación |
+| `auth:reauthRequired` | `{ reason }` | El token del handshake expiró — hoy el realtime muere en silencio |
+
+`auth:reauthRequired` va acompañado de un `auth:refresh { token }` en sentido cliente → servidor, para reautenticar sin tumbar la conexión.
+
+⚠️ **`caseId` debe ser `number` en todos los eventos.** El cliente compara con `===` contra un `Number(id)`; un `"42"` string nunca matchea y la UI no se entera de nada.
+
+---
+
+## 7. Datos crudos: la regla y el porqué
+
+**Regla:** si un valor depende del reloj, de la ubicación del observador o del layout, el servidor manda el insumo y el cliente calcula el resultado.
+
+| Se elimina del contrato | Se manda | Quién formatea |
+|---|---|---|
+| `t: "hace 4 min"` | `occurredAt` ISO | cliente, en cada render |
+| `ago: "2 h"` | `createdAt` ISO | cliente |
+| `eta: "4 min"` | `etaSeconds: 240` | cliente, con cuenta regresiva |
+| `distance: ""` | `distanceM: 800` | cliente |
+| `day: 3` | `careAnchorAt` + `createdAt` de la foto | cliente |
+| `big` / `wide` | `widthPx` / `heightPx` | cliente |
+| `open: true` (vet card) | `hours` + `timezone` | servidor, pero recalculable |
+
+**Los tres argumentos:**
+
+1. **Se congela.** Un string se calcula una vez y no vuelve a cambiar. Con la pantalla abierta 40 minutos, "hace 2 min" sigue diciendo lo mismo, y "llega en 4 min" nunca cuenta hacia atrás. Con un ISO, cualquier render recalcula.
+2. **Depende del observador.** `distance` no es propiedad del caso: es la distancia entre el caso **y quien mira**. Servirla precalculada obliga al servidor a conocer la posición del cliente en cada request, y a invalidar cache por usuario.
+3. **`big`/`wide` es la API dictando layout.** Cambia el diseño del mosaico y la API queda mintiendo. Las dimensiones de la imagen son un hecho; la disposición es una decisión de quien pinta.
+
+**Excepción deliberada:** `open` en las cards de veterinarias se calcula server-side, porque depende de la zona horaria del negocio y de feriados locales — datos que el cliente no tiene.
+
+---
+
+## 8. Orden de construcción
+
+| Bloque | Backend | Cliente |
+|---|---|---|
+| **B1 · Núcleo** | `case_events`, `case_media`, `case_participants`, columnas de `cases`, backfill desde `timeline[]`/`photos[]`/`rescuers[]` | Tipos y adapter nuevos |
+| **B2 · Estados** | T4–T9 completas, `DELETE /coming`, `capabilities` | Retargeting de rescate y evolución |
+| **B3 · Crudos** | `distanceM`, `etaSeconds`, `occurredAt`, `/evolution` canónico | Timestamps en el dominio, formateo en render |
+| **B4 · Post-rescate** | Custodias, adopciones, historias, comunidad, plan real, push | Comentarios y reacciones reales |
+| **B5 · Donaciones** | `donation_campaigns` + `donations` + webhooks con idempotencia por `provider_ref` | Reemplaza los montos inventados |
+
+**Gate de B2 — el que cierra el hueco que motivó este diseño:** un caso recorre `avistado → adoptado` end-to-end por API, el `timeline` lo refleja, y **la entrada a la galería de evolución que ya existe en el detalle del cliente se enciende sola** ([index.tsx:477](../src/app/(main)/case/[id]/index.tsx#L477)).
+
+### Backfill de B1
+
+| Origen | Destino |
+|---|---|
+| `timeline[]` embebido | `case_events`, con `seq` reasignado por `occurred_at` |
+| `photos[]` / `photoUrls[]` | `case_media(kind='reporte')`, `sort_index` por posición |
+| `rescuers[]` | `case_participants(role='rescatista')`, `state` inferido del status del caso |
+| `reporter_id` | `case_participants(role='reportante')` |
+| `status` actual | latches: si es `rescatado`+, se sella `rescued_at = updated_at` |
+| — | `last_event_seq = max(seq)` por caso |
+
+---
+
+## 9. Errores del diseño actual que este documento no repite
+
+Para que no se reintroduzcan:
+
+1. **Un endpoint que devuelve fotos llamándose `timeline`** cuando ya existe un `timeline` de eventos.
+2. **Campos de layout en la API** (`big`, `wide`).
+3. **Strings ya formateados** donde debería ir el dato crudo.
+4. **`rescuers[].userId` opcional.** Es el eje de las decisiones de autorización del cliente.
+5. **Ampliar el enum de `status`** para meter desenlaces.
+6. **404 como error** en `/conversation` y `/ai/plan`: son caminos soportados y deben seguir documentados como tales.
+7. **Contadores que solo suben.** Si un contador no puede llegar a cero, está mal modelado.
