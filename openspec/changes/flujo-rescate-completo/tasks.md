@@ -14,11 +14,14 @@
 
 ---
 
-## Set 1 — Session integrity (~235 lines) · U1–U3
+## Set 1 — Session integrity (~235 lines) · U1–U3 ✅
 
 Independent of everything else. Can land first and alone.
 
-### T1 · Root reducer reset on logout
+**Applied 2026-07-28** · commit `ec6ae60` · `tsc` 0 errors · `expo lint` 0 errors
+(10 pre-existing warnings, none introduced by this Set).
+
+### T1 · Root reducer reset on logout ✅
 - [ ] Wrap `combineReducers` in `src/store/index.ts` per design D4: on `logout.type`, return `appReducer(undefined, action)`.
 - [ ] Create `src/store/purgeSession.ts`: `dispatch(logout())` → `await persistor.purge()` → remove `userToken`, `userRefreshToken`, `userData` via `storageUtils`.
 - [ ] `useAuth.logout` (`hooks/auth/useAuth.ts:101-108`) calls it and drops the manual `clearAllThreads` dispatch.
@@ -27,7 +30,7 @@ Independent of everything else. Can land first and alone.
 - [ ] Verify the purge is awaited before navigating to login (async race, design D4).
 - ~70 lines · spec `session-integrity` R4
 
-### T2 · HTTP interceptor: tokens, mock sessions, timeouts
+### T2 · HTTP interceptor: tokens, mock sessions, timeouts ✅
 - [ ] Add `tokensRefreshed({ token, refreshToken })` to `authSlice`.
 - [ ] Response interceptor dispatches it after writing to storage and **before** `processQueue` (`httpClient.ts:78-81`).
 - [ ] Move the mock-token list out of `src/app/index.tsx:20` into `src/mocks/auth.ts` as `isMockToken(token: string): boolean`; both call sites consume it.
@@ -36,24 +39,27 @@ Independent of everything else. Can land first and alone.
 - [ ] Add `UPLOAD_TIMEOUT = 60_000` and `AI_TIMEOUT = 30_000` to `services/constants.ts`; pass per-request timeouts in `casesApi.create`, `addEvolutionPhoto`, `closeCycle` and `aiPhotoApi.analyze`.
 - ~90 lines · spec `session-integrity` R1, R2, R3
 
-### T3 · Rescue plan scoped by user
+### T3 · Rescue plan scoped by user ✅
 - [ ] `RescuePlan` gains `userId`. State key becomes `` `${userId}:${caseId}` ``.
 - [ ] `selectRescuePlan(userId, caseId)`; `initPlan` / `advanceStep` / `skipStep` / `resetPlan` take the composite.
 - [ ] `rescue.tsx` passes `userData.id`.
 - [ ] Add `version: 1` + `migrate` to `rescuePlanPersistConfig` that drops pre-versioned plans (they cannot be attributed to a user).
 - ~50 lines · spec `session-integrity` R5
 
-### T4 · Restore the photo size guard
+### T4 · Restore the photo size guard ✅
 - [ ] `assertPhotoSize` (`services/api/upload.ts:51-64`) uses `new File(uri).size` from `expo-file-system` (design D8 — **not** the `/legacy` shim).
 - [ ] Narrow the `catch` so only FileSystem errors are swallowed; a `TypeError` must surface.
 - ~25 lines · spec `session-integrity` R6
 
 ### QA gate — Set 1
-- [ ] `npx tsc --noEmit` · `expo lint` clean.
+- [x] `npx tsc --noEmit` · `expo lint` clean. *(tsc 0; lint 0 errors, 10 pre-existing warnings)*
 - [ ] Login A → chat + advance plan → logout → login B → same case: chat empty, plan at zero.
 - [ ] Same, but the logout is forced by a 401.
 - [ ] Exploration mode browses the map without logging itself out.
 - [ ] A photo over 5 MB is rejected before any request.
+
+> ⚠️ The four behavioural checks **have not been run** — they need the app on a
+> device with a reachable backend. Static gates only so far.
 
 ---
 
