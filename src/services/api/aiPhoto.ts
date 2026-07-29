@@ -1,5 +1,6 @@
 import { httpClient } from '@/services/httpClient';
 import { buildPhotoFile } from '@/services/api/upload';
+import { AI_TIMEOUT } from '@/services/constants';
 
 export interface PhotoAnalysis {
 	species:     'perro' | 'gato' | 'otro';
@@ -22,7 +23,10 @@ export const aiPhotoApi = {
 		const res = await httpClient.post<AnalyzePhotoResponse>(
 			'/ai/analyze-photo',
 			form,
-			{ headers: { 'Content-Type': 'multipart/form-data' } },
+			{
+				headers: { 'Content-Type': 'multipart/form-data' },
+				timeout: AI_TIMEOUT,
+			},
 		);
 		return res.data.data;
 	},

@@ -1,18 +1,25 @@
 /**
  * rescuePlanSlice
  *
- * Mantiene el plan de rescate de 5 pasos por caseId.
- * Es puro mock del lado cliente hasta que el backend implemente
- * GET /api/ai/plan/:caseId y PATCH /api/ai/plan/:caseId/:stepId.
+ * Mantiene el plan de rescate de 5 pasos por (usuario, caso).
  *
- * Referencia: docs/backend-gaps-m2.md §5
+ * La llave incluye el usuario a propósito: cuando estaba indexado solo por
+ * `caseId`, un plan avanzado por un usuario seguía visible para el siguiente
+ * que iniciara sesión en el mismo dispositivo — y como `initPlan` no hace nada
+ * si ya existe una entrada, el nuevo rescatista veía los pasos de seguridad
+ * marcados como hechos sin haberlos ejecutado.
+ *
+ * Referencia: docs/flujo-datos.md §6.2
  */
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { PersistedState } from 'redux-persist';
 import type { RootState } from '@/store';
 
 // ── Tipos ─────────────────────────────────────────────────────────────────────
 
 export type StepStatus = 'done' | 'active' | 'next' | 'pending' | 'skipped';
+
+export type PlanOwner = string | number;
 
 export interface RescueStep {
 	id:          string;
@@ -24,13 +31,22 @@ export interface RescueStep {
 
 export interface RescuePlan {
 	caseId:      string;
+	userId:      string;
 	currentStep: number;   // 0-based index
 	steps:       RescueStep[];
 }
 
 interface RescuePlanState {
-	plans: Record<string, RescuePlan>;   // keyed by caseId (string)
+	plans: Record<string, RescuePlan>;   // keyed by `${userId}:${caseId}`
 }
+
+/** Llave compuesta del plan. Normaliza a string para tolerar ids numéricos. */
+export function planKey(userId: PlanOwner, caseId: string): string {
+	return `${String(userId)}:${caseId}`;
+}
+
+interface PlanRef  { userId: PlanOwner; caseId: string }
+interface StepRef  extends PlanRef { stepId: string }
 
 // ── Steps template ────────────────────────────────────────────────────────────
 
@@ -67,9 +83,10 @@ const DEFAULT_STEPS: Omit<RescueStep, 'status'>[] = [
 	},
 ];
 
-function buildPlan(caseId: string): RescuePlan {
+function buildPlan(userId: PlanOwner, caseId: string): RescuePlan {
 	return {
 		caseId,
+		userId: String(userId),
 		currentStep: 0,
 		steps: DEFAULT_STEPS.map((s, i) => ({
 			...s,
@@ -85,16 +102,18 @@ const rescuePlanSlice = createSlice({
 	initialState: { plans: {} } as RescuePlanState,
 	reducers: {
 		/** Initialises a fresh plan for a case if one doesn't exist yet. */
-		initPlan: (state, action: PayloadAction<string>) => {
-			const caseId = action.payload;
-			if (!state.plans[caseId]) {
-				state.plans[caseId] = buildPlan(caseId);
+		initPlan: (state, action: PayloadAction<PlanRef>) => {
+			const { userId, caseId } = action.payload;
+			const key = planKey(userId, caseId);
+			if (!state.plans[key]) {
+				state.plans[key] = buildPlan(userId, caseId);
 			}
 		},
 
 		/** Advances the current step to `done` and activates the next. */
-		advanceStep: (state, action: PayloadAction<string>) => {
-			const plan = state.plans[action.payload];
+		advanceStep: (state, action: PayloadAction<PlanRef>) => {
+			const { userId, caseId } = action.payload;
+			const plan = state.plans[planKey(userId, caseId)];
 			if (!plan) return;
 
 			const idx = plan.currentStep;
@@ -120,9 +139,9 @@ const rescuePlanSlice = createSlice({
 		 * Marks a specific step as skipped and advances currentStep to the
 		 * next non-done/non-skipped step — same progression logic as advanceStep.
 		 */
-		skipStep: (state, action: PayloadAction<{ caseId: string; stepId: string }>) => {
-			const { caseId, stepId } = action.payload;
-			const plan = state.plans[caseId];
+		skipStep: (state, action: PayloadAction<StepRef>) => {
+			const { userId, caseId, stepId } = action.payload;
+			const plan = state.plans[planKey(userId, caseId)];
 			if (!plan) return;
 
 			const idx = plan.steps.findIndex((s) => s.id === stepId);
@@ -155,13 +174,15 @@ const rescuePlanSlice = createSlice({
 		},
 
 		/** Resets the plan (e.g. user wants to start over). */
-		resetPlan: (state, action: PayloadAction<string>) => {
-			delete state.plans[action.payload];
+		resetPlan: (state, action: PayloadAction<PlanRef>) => {
+			const { userId, caseId } = action.payload;
+			delete state.plans[planKey(userId, caseId)];
 		},
 
 		/** Replaces the plan with data from the backend. */
 		setPlan: (state, action: PayloadAction<RescuePlan>) => {
-			state.plans[action.payload.caseId] = action.payload;
+			const { userId, caseId } = action.payload;
+			state.plans[planKey(userId, caseId)] = action.payload;
 		},
 	},
 });
@@ -170,8 +191,27 @@ export const { initPlan, advanceStep, skipStep, resetPlan, setPlan } = rescuePla
 
 // ── Selector ──────────────────────────────────────────────────────────────────
 
-export const selectRescuePlan = (caseId: string | undefined) =>
-	(state: RootState): RescuePlan | undefined =>
-		caseId ? state.rescuePlan.plans[caseId] : undefined;
+export const selectRescuePlan =
+	(userId: PlanOwner | undefined, caseId: string | undefined) =>
+		(state: RootState): RescuePlan | undefined =>
+			userId != null && caseId
+				? state.rescuePlan.plans[planKey(userId, caseId)]
+				: undefined;
+
+// ── Migración de persistencia ─────────────────────────────────────────────────
+
+/**
+ * v0 → v1: las llaves eran `caseId`; ahora son `${userId}:${caseId}`.
+ *
+ * Un plan viejo no se puede atribuir a un usuario, y adivinar sería peor que
+ * perderlo: significaría mostrarle a alguien pasos de seguridad marcados como
+ * hechos que nunca ejecutó. Se descartan.
+ */
+export const rescuePlanMigrations = async (
+	state: PersistedState,
+): Promise<PersistedState> => {
+	if (!state) return state;
+	return { ...state, plans: {} } as PersistedState;
+};
 
 export default rescuePlanSlice.reducer;

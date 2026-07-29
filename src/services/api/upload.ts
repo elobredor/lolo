@@ -13,7 +13,7 @@
  *   const formData = buildPhotoFormData(localUri, 'photo.jpg');
  *   // attach to case creation request
  */
-import * as FileSystem from 'expo-file-system';
+import { File } from 'expo-file-system';
 
 export interface PhotoFile {
 	uri:  string;
@@ -47,18 +47,28 @@ export function appendPhotoToForm(form: FormData, photo: PhotoFile): void {
 /**
  * Checks whether the file at `uri` is readable and within the size limit.
  * Throws if the file is too large (default: 5 MB).
+ *
+ * SDK 54 sacó `getInfoAsync` del módulo principal de `expo-file-system` (vive
+ * en `/legacy`; la API nueva expone `new File(uri).size`). La versión anterior
+ * de esta función seguía llamándolo: lanzaba `TypeError`, su propio `catch` se
+ * lo tragaba porque el mensaje no empezaba con "La foto", y el límite nunca se
+ * verificaba. Ahora la medición está aislada en el `try` y el `throw` del
+ * límite queda fuera, donde nada puede silenciarlo.
  */
 export async function assertPhotoSize(uri: string, maxMb = 5): Promise<void> {
+	let bytes: number | null = null;
+
 	try {
-		const info = await FileSystem.getInfoAsync(uri);
-		if (info.exists && 'size' in info) {
-			const mb = info.size / (1024 * 1024);
-			if (mb > maxMb) {
-				throw new Error(`La foto pesa ${mb.toFixed(1)} MB. El límite es ${maxMb} MB.`);
-			}
-		}
-	} catch (err) {
-		if (err instanceof Error && err.message.startsWith('La foto')) throw err;
-		// FileSystem errors are non-critical — proceed without size check
+		bytes = new File(uri).size;
+	} catch {
+		// Ruta ilegible o esquema no soportado: no bloqueamos la subida por esto.
+		return;
+	}
+
+	if (bytes == null) return;
+
+	const mb = bytes / (1024 * 1024);
+	if (mb > maxMb) {
+		throw new Error(`La foto pesa ${mb.toFixed(1)} MB. El límite es ${maxMb} MB.`);
 	}
 }

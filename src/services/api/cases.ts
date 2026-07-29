@@ -1,5 +1,6 @@
 import { buildCaseFormData } from '@/services/api/buildCaseForm';
 import { appendPhotoToForm, buildPhotoFile } from '@/services/api/upload';
+import { UPLOAD_TIMEOUT } from '@/services/constants';
 import { httpClient } from '@/services/httpClient';
 import type { BackendCase, CreateCasePayload } from '@/types/backendCase';
 import type { EvolutionPhoto, RescueCase } from '@/types/case';
@@ -28,6 +29,7 @@ export const casesApi = {
 
 		const res = await httpClient.post<{ data: BackendCase }>('/cases', form, {
 			headers: { 'Content-Type': 'multipart/form-data' },
+			timeout: UPLOAD_TIMEOUT,
 		});
 
 		return adaptBackendCase(res.data.data);
@@ -55,11 +57,12 @@ export const casesApi = {
 
 		await httpClient.post(`/cases/${id}/evolution`, form, {
 			headers: { 'Content-Type': 'multipart/form-data' },
+			timeout: UPLOAD_TIMEOUT,
 		});
 	},
 
 	closeCycle: (id: string, payload: { finalPhoto: string; caption: string }) =>
-		httpClient.post(`/cases/${id}/close`, payload),
+		httpClient.post(`/cases/${id}/close`, payload, { timeout: UPLOAD_TIMEOUT }),
 };
 
 export type { RescueCase };

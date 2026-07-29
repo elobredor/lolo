@@ -6,11 +6,10 @@ import {
 	loginFailure,
 	loginStart,
 	loginSuccess,
-	logout as logoutAction,
 	type UserData,
 } from '@/store/slices/authSlice';
-import { removeData, setData, STORAGE_KEYS } from '@/utils/storageUtils';
-import { clearAllThreads } from '@/store/slices/chatSlice';
+import { purgeSession } from '@/store/purgeSession';
+import { setData, STORAGE_KEYS } from '@/utils/storageUtils';
 import {
 	MOCK_EXPLORER_REFRESH_TOKEN,
 	MOCK_EXPLORER_TOKEN,
@@ -100,12 +99,9 @@ export function useAuth() {
 
 	const logout = useCallback(async () => {
 		try { await authApi.logout(); } catch { /* best-effort */ }
-		await removeData(STORAGE_KEYS.userToken);
-		await removeData(STORAGE_KEYS.userRefreshToken);
-		await removeData(STORAGE_KEYS.userData);
-		dispatch(clearAllThreads());
-		dispatch(logoutAction());
-	}, [dispatch]);
+		// Un solo punto de borrado: memoria, disco persistido y storage.
+		await purgeSession();
+	}, []);
 
 	return {
 		userData,

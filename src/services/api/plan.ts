@@ -27,8 +27,12 @@ export const planApi = {
 	/**
 	 * Fetches the rescue plan for a case.
 	 * Returns null if 404 (plan not initialized yet — use local default).
+	 *
+	 * No devuelve `userId`: la llave del store se arma con el usuario de la
+	 * sesión activa, no con el que reporte el backend, para garantizar que el
+	 * plan quede indexado bajo quien lo está viendo.
 	 */
-	getPlan: async (caseId: string): Promise<RescuePlan | null> => {
+	getPlan: async (caseId: string): Promise<Omit<RescuePlan, 'userId'> | null> => {
 		try {
 			const res = await httpClient.get<BackendPlanResponse>(`/ai/plan/${caseId}`);
 			const { data } = res.data;

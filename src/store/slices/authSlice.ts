@@ -69,6 +69,21 @@ const authSlice = createSlice({
 		setBootstrapped: (state) => {
 			state.bootstrapped = true;
 		},
+		/**
+		 * Sincroniza los tokens renovados por el interceptor.
+		 *
+		 * Sin esto el refresh solo escribía en AsyncStorage: REST seguía
+		 * funcionando pero `useSocket` observaba `state.auth.token`, que
+		 * quedaba con el JWT viejo, y el socket nunca se reconectaba con el
+		 * nuevo. Todo el tiempo real moría en silencio.
+		 */
+		tokensRefreshed: (
+			state,
+			action: PayloadAction<{ token: string; refreshToken: string }>,
+		) => {
+			state.token        = action.payload.token;
+			state.refreshToken = action.payload.refreshToken;
+		},
 		logout: (state) => {
 			state.userData = null;
 			state.token = null;
@@ -95,6 +110,7 @@ export const {
 	loginSuccess,
 	loginFailure,
 	setBootstrapped,
+	tokensRefreshed,
 	logout,
 	clearAuthError,
 	updateUserData,

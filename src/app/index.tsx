@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { isMockToken } from '@/mocks/auth';
 import { useAppDispatch } from '@/store/hooks';
+import { purgeSession } from '@/store/purgeSession';
 import { loginSuccess, setBootstrapped, type UserData } from '@/store/slices/authSlice';
-import { clearAll, getData, STORAGE_KEYS } from '@/utils/storageUtils';
+import { getData, STORAGE_KEYS } from '@/utils/storageUtils';
 import { tokens } from '@/theme/tokens';
 
 /**
@@ -17,8 +19,6 @@ import { tokens } from '@/theme/tokens';
  * - No session                   → setBootstrapped(true)
  *   AuthGuard will redirect to /(auth)/login.
  */
-const MOCK_TOKENS = ['mock-token-explorer', 'mock-refresh-explorer'];
-
 export default function BootstrapScreen() {
 	const dispatch = useAppDispatch();
 
@@ -33,18 +33,21 @@ export default function BootstrapScreen() {
 
 				if (cancelled) return;
 
-				const isMockToken = token ? MOCK_TOKENS.includes(token) : false;
+				const isStaleMock = isMockToken(token);
 
-				if (token && userData && !isMockToken) {
+				if (token && userData && !isStaleMock) {
 					// Real session — hydrate store
 					dispatch(loginSuccess({
 						userData,
 						token,
 						refreshToken: refreshToken ?? '',
 					}));
-				} else if (isMockToken) {
-					// Stale mock session — wipe it so the guard sends to login
-					await clearAll();
+				} else if (isStaleMock) {
+					// Sesión mock vieja — se purga para que el guard mande al login.
+					// `clearAll()` borraba TODO AsyncStorage, incluidas las claves
+					// `persist:*`, y encima después de que redux-persist ya había
+					// rehidratado: la primera acción volvía a escribirlas.
+					await purgeSession();
 				}
 				// No session: nothing to dispatch, guard handles redirect
 			} finally {

@@ -264,7 +264,8 @@ export default function RescueScreen() {
 
 	// Nombre del usuario para el avatar del chat
 	const userData = useAppSelector((s) => s.auth.userData);
-	const userName = (userData as any)?.name ?? 'Yo';
+	const userName = userData?.name ?? 'Yo';
+	const userId   = userData?.id;
 
 	const [tab, setTab]             = useState<Tab>('chat');
 	const [input, setInput]         = useState('');
@@ -272,7 +273,7 @@ export default function RescueScreen() {
 
 	// Case data desde Redux (ya cargado por el detalle)
 	const storeCase = useAppSelector(selectCaseById(id));
-	const plan      = useAppSelector(selectRescuePlan(id));
+	const plan      = useAppSelector(selectRescuePlan(userId, id));
 
 	// Contexto para la IA
 	const caseContext: CaseContext | undefined = storeCase
@@ -297,16 +298,16 @@ export default function RescueScreen() {
 
 	// ── On mount ──────────────────────────────────────────────────────────────
 	useEffect(() => {
-		if (!id) return;
+		if (!id || userId == null) return;
 
 		planApi.getPlan(id).then((backendPlan) => {
 			if (backendPlan) {
-				dispatch(setPlan(backendPlan));
+				dispatch(setPlan({ ...backendPlan, userId: String(userId) }));
 			} else {
-				dispatch(initPlan(id));
+				dispatch(initPlan({ userId, caseId: id }));
 			}
 		}).catch(() => {
-			dispatch(initPlan(id));
+			dispatch(initPlan({ userId, caseId: id }));
 		});
 
 		// Marcar coming + arrived (idempotentes)
@@ -325,7 +326,7 @@ export default function RescueScreen() {
 			}
 		})();
 	// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [id]);
+	}, [id, userId]);
 
 	// ── Chat handlers ──────────────────────────────────────────────────────────
 	const handleSend = () => {
@@ -337,13 +338,16 @@ export default function RescueScreen() {
 
 	// ── Plan handlers ──────────────────────────────────────────────────────────
 	const handleAdvance = () => {
-		if (!id || !plan) return;
+		if (!id || !plan || userId == null) return;
 		const currentStep = plan.steps[plan.currentStep];
 		if (currentStep && isEvolutionStep(currentStep)) return;
-		dispatch(advanceStep(id));
+		dispatch(advanceStep({ userId, caseId: id }));
 		if (currentStep) planApi.updateStep(id, currentStep.id, 'done');
 	};
-	const handleSkip    = (stepId: string) => { if (id) dispatch(skipStep({ caseId: id, stepId })); };
+	const handleSkip = (stepId: string) => {
+		if (!id || userId == null) return;
+		dispatch(skipStep({ userId, caseId: id, stepId }));
+	};
 
 	// ── Progress cálculo (sin paso de evolución como todo) ─────────────────────
 	const rescueSteps    = plan?.steps.filter((s) => !isEvolutionStep(s)) ?? [];
