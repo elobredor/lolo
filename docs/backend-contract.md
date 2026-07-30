@@ -1,8 +1,18 @@
 # Contrato Backend — lo que el cliente Expo realmente consume
 
 > **Fecha:** 2026-07-28
+> **Estado:** contrato heredado observado; no usar como especificación de una implementación nueva.
+> **Contrato objetivo normativo:** [`backend-contract-v2.md`](backend-contract-v2.md).
 > **Fuente:** derivado del código en `src/services/api/*`, `src/realtime/*`, `src/types/*` y las pantallas que los consumen. No es una lista de deseos: es lo que la app **ya llama hoy**.
 > **Documentos relacionados:** `docs/backend-gaps-m2.md` (gaps de M2) y `docs/backend-requirements-chat-rescue.md` (chat y plan). Este archivo consolida el contrato vigente y marca las inconsistencias detectadas en la auditoría.
+
+> **Nota de actualización:** el Set 1 aplicado el 28 de julio corrigió sesión
+> mock, purga de sesión, renovación de tokens, aislamiento del plan y timeouts.
+> Este archivo se conserva para migración y trazabilidad; el estado actualizado
+> pantalla por pantalla está en [`flujo-datos.md`](flujo-datos.md).
+> La prueba dinámica del reporte contra el backend actual, incluidos
+> idempotencia, persistencia, uploads y Socket.IO, está en
+> [`flujo-datos.md` §J](flujo-datos.md#j--evidencia-dinámica-smoke-test-del-reporte).
 
 **Leyenda de estado**
 

@@ -29,6 +29,11 @@ export default function MainLayout() {
 				name="chat"
 				options={{ presentation: 'card', animation: 'slide_from_right', gestureEnabled: true }}
 			/>
+
+			<Stack.Screen
+				name="diagnostics"
+				options={{ presentation: 'card', animation: 'slide_from_right' }}
+			/>
 		</Stack>
 	);
 }

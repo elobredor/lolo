@@ -1,13 +1,18 @@
 # Arquitectura de backend objetivo
 
-> **Fecha:** 2026-07-28
+> **Fecha:** 2026-07-29
 > **Qué es:** el backend que Lolo debería tener. No es una migración conservadora: donde el contrato actual estorba, se cambia.
 > **Qué conserva:** las entidades del dominio, el vocabulario en español, el envelope `{ data }` y el modelo de autenticación. Lo que se rediseña es cómo se representan el estado, las fotos y los participantes.
-> **Documentos hermanos:** `backend-contract.md` (lo que el cliente consume hoy) · `flujo-datos.md` (dónde se rompe el flujo).
+> **Documentos hermanos:** [`backend-contract.md`](backend-contract.md) (lo que el cliente heredado consume) · [`backend-contract-v2.md`](backend-contract-v2.md) (rutas y payloads normativos) · [`flujo-datos.md`](flujo-datos.md) (recorrido pantalla por pantalla).
+
+> **Regla de precedencia:** este archivo manda sobre tablas, transacciones e
+> invariantes del dominio. Cuando una ruta, payload o evento difiera, el contrato
+> v2 es la fuente normativa; las tablas de superficie de API de este documento
+> son el antecedente de diseño.
 
 ---
 
-## 1. Los seis huecos que este diseño resuelve
+## 1. Los nueve huecos que este diseño resuelve
 
 | | Hueco | Síntoma para el usuario |
 |---|---|---|
@@ -17,6 +22,9 @@
 | **D** | El servidor manda strings ya formateados | "hace 2 min" durante horas; el ETA nunca cuenta hacia atrás |
 | **E** | `rescuers[]` no modela roles ni estados | No se sabe quién es el hogar temporal, la veterinaria ni el adoptante |
 | **F** | El plan de rescate vive en el cliente | El usuario B hereda el progreso del usuario A |
+| **G** | Solo existe chat privado con la IA | Los participantes no tienen un lugar durable para coordinarse |
+| **H** | El cliente presupone un único caso actual | Quien ayuda en varios casos pierde pendientes y mensajes |
+| **I** | Cerrar, subir foto y publicar historia son una sola acción | Se fuerza un final feliz inmediato o se dejan casos abiertos para siempre |
 
 ---
 
@@ -29,6 +37,8 @@
 | **P3** | El servidor manda dato crudo; el cliente decide la presentación | Los tiempos relativos y las distancias dejan de congelarse |
 | **P4** | La idempotencia es estructural, no un header opcional | Entrar y salir de la pantalla de rescate no ensucia nada |
 | **P5** | Un identificador de usuario, uno solo, en todo el sistema | Se acaban los falsos "¡Vas en camino!" |
+| **P6** | El caso es un espacio de trabajo longitudinal | `rescatado` termina la emergencia, no la coordinación |
+| **P7** | Estado, cierre, historia y archivo personal son hechos distintos | Ninguna foto ni preferencia local inventa el final del caso |
 
 ### P2 en concreto
 
@@ -44,7 +54,10 @@ status(case) =
 
 **Derivados (1–3):** se recalculan en cada mutación de `case_participants`, dentro de la misma transacción. Bajan solos. Esto es lo que hace que el hueco **C** desaparezca sin heurísticas en el cliente: si los tres rescatistas cancelan, el caso vuelve a `avistado` porque no queda nadie que sostenga el estado.
 
-**Enclavados (4–6):** los declara un actor con un evento explícito y no retroceden por derivación. Solo se revierten con `POST /cases/:id/reopen`, ventana de 30 minutos, mismo actor o moderador.
+**Enclavados (4–6):** los declara un actor con un evento explícito y no
+retroceden por derivación. Los hitos del animal requieren reapertura autorizada;
+un cierre operativo accidental puede revertirlo un responsable durante siete
+días, y moderación después.
 
 `recomputeCaseStatus(caseId)` corre dentro de cualquier transacción que toque participantes o latches, y un job nocturno la re-corre sobre casos abiertos como red de seguridad.
 
@@ -58,14 +71,19 @@ status(case) =
 |---|---|---|
 | `users` | se conserva | `id` es el identificador único de P5 |
 | `cases` | **se extiende** | columnas nuevas abajo |
-| `conversations`, `conversation_messages` | se conservan | ya están bien modeladas |
+| `conversations`, `conversation_messages` | se conservan | asistente privado por `(case,user)` |
 | `case_events` | **nueva** | reemplaza `timeline[]` embebido |
 | `case_media` | **nueva** | reemplaza `photos[]` + `/evolution` + `finalPhoto` |
 | `case_participants` | **nueva** | reemplaza `rescuers[]` |
 | `rescue_plans`, `rescue_plan_steps` | **nuevas** | normalizan el plan, keyed por `(case, user)` |
 | `organizations`, `case_custodies`, `vet_visits`, `adoptions` | **nuevas** | fase post-rescate |
+| `case_threads`, `case_thread_members`, `case_messages`, `case_message_reads` | **nuevas** | coordinación privada del equipo, separada de la IA |
+| `case_updates`, `case_update_media`, `case_tasks` | **nuevas** | progreso y pendientes durante días o semanas |
+| `case_closures` | **nueva** | razón, actor, resumen y reaperturas sin borrar historial |
+| `user_case_preferences`, `user_case_inbox` | **nuevas** | preferencias y proyección de `Mis casos` |
 | `case_stories`, `case_reactions`, `case_comments` | **nuevas** | comunidad |
 | `request_idempotency` | **nueva** | soporte de P4 para multipart |
+| `interaction_audit` | **nueva** | trazabilidad operativa redactada por interacción |
 
 ### 3.2 `cases` — extensión
 
@@ -94,9 +112,17 @@ ALTER TABLE cases
   ADD COLUMN fostered_at    TIMESTAMPTZ,
   ADD COLUMN adopted_at     TIMESTAMPTZ,
   ADD COLUMN closed_at      TIMESTAMPTZ,
+  ADD COLUMN closure_reason TEXT
+       CHECK (closure_reason IN (
+         'adopcion_confirmada','custodia_estable','traslado_organizacion',
+         'reintegrado_con_tutor','no_encontrado','fallecido',
+         'falsa_alarma','duplicado'
+       )),
+  ADD COLUMN closed_by      BIGINT REFERENCES users(id),
 
   -- Origen del "Día N": el servidor da el ancla, el cliente calcula
   ADD COLUMN care_anchor_at TIMESTAMPTZ,
+  ADD COLUMN last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   ADD COLUMN cover_media_id UUID,
   ADD COLUMN viewers_count  INTEGER NOT NULL DEFAULT 0,
@@ -115,7 +141,11 @@ ALTER TABLE cases
   ADD CONSTRAINT ck_case_latch_order CHECK (
     (fostered_at IS NULL OR rescued_at IS NOT NULL) AND
     (adopted_at  IS NULL OR rescued_at IS NOT NULL) AND
-    (closed_at   IS NULL OR rescued_at IS NOT NULL)
+    (closed_at   IS NULL OR rescued_at IS NOT NULL OR resolution IS NOT NULL)
+  ),
+  ADD CONSTRAINT ck_case_closure_fields CHECK (
+    (closed_at IS NULL AND closure_reason IS NULL AND closed_by IS NULL) OR
+    (closed_at IS NOT NULL AND closure_reason IS NOT NULL AND closed_by IS NOT NULL)
   );
 ```
 
@@ -175,7 +205,7 @@ CREATE TABLE case_media (
   case_id         BIGINT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
 
   kind            TEXT NOT NULL
-                  CHECK (kind IN ('reporte','evolucion','cierre','evidencia_vet')),
+                  CHECK (kind IN ('reporte','evolucion','historia','evidencia_vet')),
 
   event_id        BIGINT REFERENCES case_events(id) ON DELETE SET NULL,
 
@@ -209,7 +239,7 @@ ALTER TABLE cases ADD CONSTRAINT fk_cases_cover
   FOREIGN KEY (cover_media_id) REFERENCES case_media(id) ON DELETE SET NULL;
 
 CREATE INDEX ix_media_case_kind ON case_media (case_id, kind, sort_index, created_at);
-CREATE UNIQUE INDEX ux_media_one_cierre ON case_media (case_id) WHERE kind = 'cierre';
+CREATE UNIQUE INDEX ux_media_one_story ON case_media (case_id) WHERE kind = 'historia';
 ```
 
 Los tres mecanismos colapsan:
@@ -218,7 +248,7 @@ Los tres mecanismos colapsan:
 |---|---|
 | `POST /cases` multipart `photos` | `case_media(kind='reporte')` + evento `reporte` |
 | `POST /cases/:id/evolution` | `case_media(kind='evolucion')` + evento `foto_evolucion` |
-| `POST /cases/:id/close` con `finalPhoto` | `case_media(kind='cierre')` + evento `historia_publicada` |
+| `POST /cases/:id/stories` con foto real | `case_media(kind='historia')` + evento `historia_publicada` |
 | `cases.photos[]` / `photoUrls[]` | proyección de `kind='reporte'` ordenada por `sort_index` |
 
 **Por qué `width_px`/`height_px` en vez de `big`/`wide`:** `big` y `wide` son decisiones de layout de un mosaico concreto. Si mañana el diseño cambia a tres columnas, la API queda mintiendo. Las dimensiones son un hecho de la imagen; el cliente decide qué hacer con ellas.
@@ -306,8 +336,86 @@ Resumen —el DDL completo sigue el mismo patrón:
 | `case_custodies` | `kind`, `holder_user_id` \| `organization_id`, `started_at`, `ended_at`, `end_reason` | Quién tiene al animal ahora. Índice único parcial sobre custodia activa |
 | `vet_visits` | `visit_at`, `diagnosis`, `cost_cents`, `invoice_media_id` | Historia clínica y base de las donaciones |
 | `adoptions` | `status ∈ (solicitada…completada)`, único parcial sobre `completada` | Solicitudes de adopción |
-| `case_stories` | `case_id` único, `cover_media_id`, `published_at` | La historia que se comparte al cerrar el ciclo |
+| `case_updates` | `kind`, `condition`, `text`, `visibility`, `occurred_at`, `author_id` | Avance longitudinal; puede existir sin foto |
+| `case_update_media` | `(update_id, media_id)` único | Agrupa cero o más fotos/evidencias en un avance |
+| `case_tasks` | `type`, `assigned_to`, `due_at`, `status`, `completed_by_update_id` | Siguiente acción y recordatorios; nunca cambia `status` por sí sola |
+| `case_threads` | `case_id` único, `mode ∈ (writable,read_only)` | Conversación privada del equipo |
+| `case_thread_members` | `(thread_id,user_id)` único, `participant_id`, `joined_at`, `left_at` | Acceso por membresía, no por conocer el id |
+| `case_messages` | `client_message_id`, `author_id`, `text`, `reply_to`, `created_at` | Mensajes deduplicables que no se mandan a la IA |
+| `case_message_reads` | `(thread_id,user_id)` único, `last_read_message_id` | Cursor monotónico y no leídos |
+| `case_closures` | `reason`, `summary`, `closed_by`, `closed_at`, `reopened_at` | Auditoría de cada cierre y reapertura |
+| `user_case_preferences` | `(user_id,case_id)` único, `notification_mode`, `archived_at` | Silenciar o archivar solo para una persona |
+| `user_case_inbox` | `(user_id,case_id)` único, `attention`, `next_action`, `unread_count` | Proyección reconstruible para `Mis casos` |
+| `case_stories` | `case_id` único, `cover_media_id`, `published_at` | Historia pública opcional; no cierra el caso |
 | `case_reactions`, `case_comments` | apuntan al **caso**, con `media_id` opcional | La gente reacciona durante la evolución, antes del cierre; la historia solo lo agrega |
+
+`case_events`, custodias, tareas, mensajes y actualizaciones son fuente de verdad.
+`user_case_inbox` es una proyección actualizada por outbox: si se corrompe se
+reconstruye sin perder información de dominio.
+
+La conversación privada con Lolo continúa en `conversations`; el thread del
+equipo usa tablas propias. Esta separación impide que una nota sensible del
+equipo termine en el prompt o en comentarios públicos por accidente.
+
+### 3.8 Auditoría operativa por interacción
+
+`case_events` explica la historia del animal y se conserva como dato de
+producto. `interaction_audit` explica qué request, socket o job intentó mutar
+datos; tiene retención operativa y acceso restringido. No son la misma tabla.
+
+Campos mínimos:
+
+```sql
+CREATE TABLE interaction_audit (
+  id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  interaction_id        UUID NOT NULL UNIQUE,
+  request_id            UUID,
+  idempotency_key       TEXT,
+  channel               TEXT NOT NULL
+                        CHECK (channel IN ('rest','socket','job','client')),
+  action                TEXT NOT NULL,
+  method                TEXT,
+  route_template        TEXT,
+  actor_user_id         BIGINT REFERENCES users(id),
+  case_id               BIGINT REFERENCES cases(id),
+  result                TEXT NOT NULL
+                        CHECK (result IN ('success','error','replayed')),
+  http_status           INTEGER,
+  error_code            TEXT,
+  duration_ms           INTEGER,
+  case_version_before   BIGINT,
+  case_version_after    BIGINT,
+  event_seq_from        BIGINT,
+  event_seq_to          BIGINT,
+  changed_entities      JSONB NOT NULL DEFAULT '[]',
+  metadata              JSONB NOT NULL DEFAULT '{}',
+  occurred_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at            TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX ix_audit_case_time
+  ON interaction_audit (case_id, occurred_at DESC);
+CREATE INDEX ix_audit_request
+  ON interaction_audit (request_id);
+```
+
+`changed_entities` guarda ids, tipos y versiones, no snapshots completos.
+`metadata` usa allowlist. Nunca almacena contraseñas, tokens, texto de mensajes,
+notas clínicas completas, bytes de fotos ni coordenadas exactas. Un error y su
+rollback también producen una fila con la misma correlación.
+
+El frontend puede enviar en desarrollo `runId`, `eventId`, versión de app,
+pantalla y nombre de intención. No envía estados Redux completos. La correlación
+queda:
+
+```text
+client eventId → requestId → interactionId → idempotencyKey
+               → case version/seq → outbox/socket
+```
+
+Así es posible comprobar una mutación de extremo a extremo sin convertir la
+base de auditoría en una segunda fuente de verdad ni duplicar información
+sensible.
 
 ---
 
@@ -324,11 +432,19 @@ Resumen —el DDL completo sigue el mismo patrón:
 | **T4** | → `rescatado` | `POST /cases/:id/rescue` | quien está en sitio, el reportante o moderador | `rescued_at`, `care_anchor_at`, participantes → `completado` | `rescatado` | `case:statusChanged` · `case:rescued` |
 | **T5** | → `hogar_temporal` | `POST /cases/:id/foster-home` | quien rescató, reportante o el propio hogar | crea custodia + `fostered_at` | `custodia_asignada` · `hogar_temporal` | `case:statusChanged` |
 | **T6** | → `adoptado` | `POST /cases/:id/adopted` | custodio, rescatista, reportante o moderador | `adoptions='completada'`, `adopted_at`, cierra custodia | `adoptado` | `case:statusChanged` |
-| **T7** | historia publicada | `POST /cases/:id/close` **multipart** | reportante o rescatista principal | media `cierre` + `case_stories` + `closed_at` | `historia_publicada` | `case:storyPublished` |
-| **T8** | desenlace | `POST /cases/:id/resolve` ⭐ | reportante o moderador | escribe `resolution` + `closed_at` | `caso_cerrado` | `case:statusChanged` |
-| **T9** | revertir | `POST /cases/:id/reopen` ⭐ | mismo actor (30 min) o moderador | anula el latch + recompute | `caso_reabierto` | `case:statusChanged` |
+| **T7** | historia publicada | `POST /cases/:id/stories` **multipart** | reportante, rescatista principal, custodio o moderador | media `historia` + `case_stories`; no toca cierre | `historia_publicada` | `case:storyPublished` |
+| **T8** | desenlace alterno | `POST /cases/:id/resolve` ⭐ | reportante o moderador | escribe `resolution` + cierre auditado | `caso_cerrado` | `case:closed` |
+| **T9** | revertir cierre | `POST /cases/:id/reopen` ⭐ | responsable durante 7 días o moderador | anula el cierre activo, conserva auditoría y habilita thread | `caso_reabierto` | `case:reopened` |
+| **T10** | cerrar coordinación | `POST /cases/:id/close` ⭐ | actor con `close_case` | valida destino/custodia/tareas, sella cierre y thread read-only | `caso_cerrado` | `case:closed` |
 
-**Precondición general:** T1–T3 solo aplican si el caso no está enclavado. T4–T7 exigen el latch anterior (ver `ck_case_latch_order`).
+**Precondición general:** T1–T3 solo aplican si el caso no está cerrado. T4–T7
+exigen los hitos previos correspondientes. T10 no exige una foto ni una
+historia; exige un destino o desenlace explícito, custodia cuando aplique y
+ninguna tarea crítica abierta.
+
+`rescatado` no es cierre: T4 abre la fase longitudinal. Desde ese momento se
+pueden crear actualizaciones, tareas, mensajes, custodias e historias sin
+forzar T10.
 
 ### 4.2 Por qué `resolution` no es un `status`
 
@@ -350,9 +466,10 @@ Ambos son idempotentes, así que ejecutar los dos no duplica nada. La redundanci
 | Tipo de operación | Mecanismo | Resultado de la 2ª llamada |
 |---|---|---|
 | Participantes (`coming`, `arrived`, cancelar) | `UNIQUE (case_id, user_id, role)` | `200` con el mismo cuerpo. **Nunca `409`** |
-| Latches (`rescue`, `foster-home`, `adopted`, `close`) | timestamp ya seteado | `200` con el estado actual, sin evento nuevo |
+| Latches (`rescue`, `foster-home`, `adopted`, `close`) | timestamp o cierre activo ya seteado | `200` con el estado actual, sin evento nuevo |
 | Eventos | `UNIQUE (case_id, type, actor_user_id, idempotency_key)` | se descarta el duplicado |
-| Multipart (`POST /cases`, media, `close`) | header `Idempotency-Key`, cacheado 24 h | replay de la respuesta original |
+| Multipart (`POST /cases`, media, updates, stories) | header `Idempotency-Key`, cacheado 24 h | replay de la respuesta original |
+| Mensajes de coordinación | `UNIQUE (thread_id, client_message_id)` | mismo `messageId` |
 
 **Caso concreto:** la pantalla de rescate llama `coming` + `arrived` en cada montaje. Entrar, salir y volver tres veces produce **3 × `200`, un participante, dos eventos** (`en_camino` y `llegada`).
 
@@ -382,7 +499,7 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 | `GET /cases/nearby` | Agrega `distanceM` y `comingCount`. Acepta filtros `urgency` y `status` |
 | `POST /cases` | Acepta `photo` y `photos`. `tags` normalizados a snake_case. Devuelve el caso completo |
 | `POST /cases/:id/coming` | Acepta body `{ etaSeconds?, travelMode? }` |
-| `POST /cases/:id/close` | Pasa a **multipart**: `photo` (archivo) + `caption`. Se acabó la URI local en JSON |
+| `POST /cases/:id/close` | Pasa a JSON con razón y resumen; valida destino, custodia y tareas. Se acabó la URI local |
 | `GET /cases/:id/timeline` | **Se renombra** a `GET /cases/:id/evolution`. Devuelve `Media[]` sin `day`/`big`/`wide` |
 | `PATCH /ai/plan/:caseId/:stepId` | Acepta `skipped`. Puede disparar T4 |
 
@@ -396,6 +513,14 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 | GET | `/cases/:id/events?since=<seq>` | Bitácora paginada y resincronización tras reconexión |
 | POST | `/cases/:id/media` | Subida unificada con `kind` |
 | GET | `/cases/:id/media?kind=` | Galería filtrable |
+| GET/POST | `/cases/:id/updates` | Avances longitudinales con media opcional |
+| GET/POST/PATCH | `/cases/:id/tasks` | Pendientes, responsables y vencimientos |
+| POST | `/cases/:id/custody-handoffs` | Relevo atómico de custodia |
+| GET/POST | `/cases/:id/coordination/messages` | Chat privado del equipo |
+| PUT | `/cases/:id/coordination/read` | Cursor de lectura y no leídos |
+| GET | `/users/me/cases` | Bandeja multi-caso por atención |
+| PATCH | `/users/me/cases/:id/preferences` | Archivo y notificaciones por usuario |
+| POST | `/cases/:id/stories` | Historia pública sin cerrar el caso |
 | POST | `/cases/:id/vet-visit` | Registrar atención veterinaria |
 | GET/POST | `/cases/:id/comments` · `/reactions` | Comunidad real en vez de mocks |
 | GET | `/stories?cursor=` | Feed público de historias |
@@ -406,7 +531,7 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 `GET /cases/:id` devuelve la lista de acciones permitidas, calculada server-side:
 
 ```json
-"capabilities": ["coming", "cancel_coming", "chat"]
+"capabilities": ["coming", "cancel_coming", "chat", "coordinate"]
 ```
 
 Así el cliente deja de reimplementar las reglas de autorización con comparaciones de id, que es justo donde hoy se equivoca. La UI muestra u oculta CTAs leyendo esta lista.
@@ -433,8 +558,13 @@ Así el cliente deja de reimplementar las reglas de autorización con comparacio
 | Evento | Payload | Para qué |
 |---|---|---|
 | `case:comingChanged` | `{ caseId, comingCount, rescuers[] }` | Contador que **sí puede bajar a 0** |
-| `case:storyPublished` | `{ caseId, storyId }` | Cierre del ciclo en vivo |
+| `case:storyPublished` | `{ caseId, storyId }` | Historia pública; no implica cierre |
 | `case:mediaAdded` | `{ caseId, media }` | Foto de evolución sin refetch |
+| `case:updateAdded` | `{ caseId, update, seq, version }` | Progreso sin refetch |
+| `case:taskChanged` | `{ caseId, task, attention }` | Próxima acción multi-caso |
+| `case:coordinationMessage` | `{ caseId, message }` | Mensaje privado deduplicable |
+| `case:custodyChanged` | `{ caseId, currentCustody, seq, version }` | Responsable actual |
+| `case:closed` | `{ caseId, closureReason, seq, version }` | Coordinación pasa a lectura |
 | `zone:caseUpdated` | `{ case }` | El pin cambia de estado sin recargar el mapa |
 | `ai:planUpdated` | `{ caseId, plan }` | La IA ajusta el plan durante la conversación |
 | `auth:reauthRequired` | `{ reason }` | El token del handshake expiró — hoy el realtime muere en silencio |
@@ -476,10 +606,18 @@ Así el cliente deja de reimplementar las reglas de autorización con comparacio
 | **B1 · Núcleo** | `case_events`, `case_media`, `case_participants`, columnas de `cases`, backfill desde `timeline[]`/`photos[]`/`rescuers[]` | Tipos y adapter nuevos |
 | **B2 · Estados** | T4–T9 completas, `DELETE /coming`, `capabilities` | Retargeting de rescate y evolución |
 | **B3 · Crudos** | `distanceM`, `etaSeconds`, `occurredAt`, `/evolution` canónico | Timestamps en el dominio, formateo en render |
-| **B4 · Post-rescate** | Custodias, adopciones, historias, comunidad, plan real, push | Comentarios y reacciones reales |
-| **B5 · Donaciones** | `donation_campaigns` + `donations` + webhooks con idempotencia por `provider_ref` | Reemplaza los montos inventados |
+| **B4 · Caso longitudinal** | Coordinación, updates, tareas, custodia, cierre separado e inbox | Workspace y `Mis casos` |
+| **B5 · Comunidad** | Adopciones, historias, comentarios, reacciones, plan real y push | Evolución pública y recordatorios |
+| **B6 · Donaciones** | `donation_campaigns` + `donations` + webhooks con idempotencia por `provider_ref` | Reemplaza los montos inventados |
 
-**Gate de B2 — el que cierra el hueco que motivó este diseño:** un caso recorre `avistado → adoptado` end-to-end por API, el `timeline` lo refleja, y **la entrada a la galería de evolución que ya existe en el detalle del cliente se enciende sola** ([index.tsx:477](../src/app/(main)/case/[id]/index.tsx#L477)).
+**Gate de B2 — el que cierra el hueco que motivó este diseño:** un caso recorre
+`avistado → rescatado` end-to-end por API, el timeline lo refleja y el cliente
+entra al workspace longitudinal.
+
+**Gate de B4:** dos participantes conversan, publican un avance, completan una
+tarea y relevan custodia; ambos ven la misma fuente canónica. Un usuario con
+dos casos recibe `nextAction` y no leídos correctos para cada uno. Publicar una
+historia no cierra; cerrar no exige historia.
 
 ### Backfill de B1
 
@@ -505,3 +643,11 @@ Para que no se reintroduzcan:
 5. **Ampliar el enum de `status`** para meter desenlaces.
 6. **404 como error** en `/conversation` y `/ai/plan`: son caminos soportados y deben seguir documentados como tales.
 7. **Contadores que solo suben.** Si un contador no puede llegar a cero, está mal modelado.
+8. **Usar el chat privado con la IA como chat del equipo.** Tienen membresía,
+   retención, privacidad y destinatarios distintos.
+9. **Cerrar por inactividad.** La falta de novedades crea atención o una tarea,
+   nunca un desenlace.
+10. **Hacer obligatoria una foto feliz.** Los finales difíciles también deben
+    poder documentarse y cerrarse con honestidad.
+11. **Confundir cerrar el caso con archivarlo para mí.** Una preferencia
+    personal no muta la responsabilidad de los demás.

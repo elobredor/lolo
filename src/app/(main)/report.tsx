@@ -20,7 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { useController, useForm } from 'react-hook-form';
+import { useController, useForm, type FieldErrors } from 'react-hook-form';
 import {
 	ActivityIndicator,
 	Pressable,
@@ -36,10 +36,24 @@ import { z } from 'zod';
 import { LoloMark } from '@/brand/LoloMark';
 import { Icon } from '@/components/ui/Icon';
 import { SignalBeam } from '@/components/ui/SignalBeam';
+import { createReportFlowId } from '@/diagnostics/flowLogger';
 import { usePhotoAnalysis } from '@/hooks/usePhotoAnalysis';
 import { casesApi } from '@/services/api/cases';
 import { useAppDispatch } from '@/store/hooks';
 import { upsertCase } from '@/store/slices/casesSlice';
+import {
+	reportAnalysisCompleted,
+	reportAnalysisFailed,
+	reportAnalysisStarted,
+	reportCaseCreated,
+	reportDraftPatched,
+	reportFlowCancelled,
+	reportFlowStarted,
+	reportInteractionRecorded,
+	reportScreenEntered,
+	reportSubmissionFailed,
+	reportSubmissionStarted,
+} from '@/store/slices/reportFlowSlice';
 import { tokens } from '@/theme/tokens';
 
 // ── Schema ────────────────────────────────────────────────────────────────────
@@ -171,18 +185,56 @@ export default function ReportScreen() {
 	const [beamActive, setBeamActive]   = useState(false);
 
 	const photoUri = params.photoUri ?? '';
-	const { analyze, status: analysisStatus, analysis } = usePhotoAnalysis();
+	const {
+		analyze,
+		status: analysisStatus,
+		analysis,
+		error: analysisError,
+	} = usePhotoAnalysis();
 	const isAnalyzing  = analysisStatus === 'loading';
 	const analysisDone = analysisStatus === 'done';
 
+	useEffect(() => {
+		dispatch(reportFlowStarted({
+			flowId: createReportFlowId(),
+			source: 'report_direct_entry',
+		}));
+		dispatch(reportScreenEntered('report'));
+		dispatch(reportDraftPatched({
+			photoUri:  photoUri || null,
+			latitude:  Number.isFinite(Number(params.lat)) ? Number(params.lat) : null,
+			longitude: Number.isFinite(Number(params.lng)) ? Number(params.lng) : null,
+			address:   params.address ?? '',
+		}));
+		dispatch(reportInteractionRecorded({
+			name:    'report_screen_mounted',
+			details: {
+				hasPhoto:  !!photoUri,
+				hasCoords: Number.isFinite(Number(params.lat)) && Number.isFinite(Number(params.lng)),
+				address:   params.address ?? '',
+			},
+		}));
+	}, [dispatch, params.address, params.lat, params.lng, photoUri]);
+
 	// Disparar análisis al montar
 	useEffect(() => {
-		if (photoUri) analyze(photoUri);
-	}, [photoUri, analyze]);
+		if (!photoUri) {
+			dispatch(reportInteractionRecorded({ name: 'photo_analysis_skipped_no_photo' }));
+			return;
+		}
+		dispatch(reportAnalysisStarted());
+		dispatch(reportInteractionRecorded({ name: 'photo_analysis_requested' }));
+		void analyze(photoUri);
+	}, [photoUri, analyze, dispatch]);
 
 	// Aplicar resultados IA al formulario
 	useEffect(() => {
 		if (analysisStatus !== 'done' || !analysis) return;
+
+		const draftPatch: Parameters<typeof reportDraftPatched>[0] = {
+			urgency: analysis.urgency,
+			species: analysis.species,
+		};
 
 		// Urgencia y especie: siempre se aplican (son selecciones, no texto libre)
 		setValue('urgency', analysis.urgency, { shouldDirty: false });
@@ -191,35 +243,95 @@ export default function ReportScreen() {
 		// Descripción: solo si el usuario no la tocó
 		if (!userEditedDesc.current) {
 			setValue('description', analysis.description, { shouldDirty: false });
+			draftPatch.description = analysis.description;
 		}
 
 		// Título: resumen corto de la descripción IA, solo si el usuario no lo tocó
+		let aiTitle = '';
 		if (!userEditedName.current) {
 			const raw = analysis.description?.trim() ?? '';
-			const aiTitle = raw ? buildReportTitle(raw) : '';
+			aiTitle = raw ? buildReportTitle(raw) : '';
 			if (aiTitle.length >= 3) {
 				setValue('name', aiTitle, { shouldDirty: false });
+				draftPatch.title = aiTitle;
 			}
 		}
 
 		const mapped = mapAiTags(analysis.tags ?? []);
 		if (mapped.length > 0) {
 			setValue('tags', mapped, { shouldDirty: false });
+			draftPatch.tags = mapped;
 		}
-	}, [analysisStatus, analysis, setValue]);
+		dispatch(reportAnalysisCompleted(analysis));
+		dispatch(reportDraftPatched(draftPatch));
+		dispatch(reportInteractionRecorded({
+			name:    'photo_analysis_applied',
+			details: {
+				appliedDescription: !userEditedDesc.current,
+				appliedTitle:       !userEditedName.current && aiTitle.length >= 3,
+				mappedTags:         mapped,
+			},
+		}));
+	}, [analysisStatus, analysis, dispatch, setValue]);
+
+	useEffect(() => {
+		if (analysisStatus !== 'error') return;
+		const message = analysisError ?? 'Error al analizar la foto';
+		dispatch(reportAnalysisFailed(message));
+		dispatch(reportInteractionRecorded({
+			name:    'photo_analysis_failed',
+			details: { message },
+		}));
+	}, [analysisError, analysisStatus, dispatch]);
 
 	function toggleTag(tag: string) {
 		const current = tagsField.value ?? [];
+		let next = current;
 		if (current.includes(tag)) {
-			tagsField.onChange(current.filter((t) => t !== tag));
+			next = current.filter((t) => t !== tag);
 		} else if (current.length < 5) {
-			tagsField.onChange([...current, tag]);
+			next = [...current, tag];
+		} else {
+			dispatch(reportInteractionRecorded({
+				name:    'report_tag_limit_reached',
+				details: { tag, current },
+			}));
+			return;
 		}
+		tagsField.onChange(next);
+		dispatch(reportDraftPatched({ tags: next }));
+		dispatch(reportInteractionRecorded({
+			name:    'report_tags_changed',
+			details: { tag, active: next.includes(tag), before: current, after: next },
+		}));
 	}
 
 	async function onSubmit(values: FormValues) {
 		setSubmitError(null);
 		setBeamActive(true);
+		dispatch(reportDraftPatched({
+			photoUri:   values.photoUri || null,
+			latitude:   Number.isFinite(Number(values.lat)) ? Number(values.lat) : null,
+			longitude:  Number.isFinite(Number(values.lng)) ? Number(values.lng) : null,
+			address:    values.address,
+			title:      values.name,
+			description: values.description,
+			urgency:    values.urgency,
+			species:    values.species,
+			tags:       values.tags ?? [],
+		}));
+		dispatch(reportSubmissionStarted());
+		dispatch(reportInteractionRecorded({
+			name:    'report_submit_started',
+			details: {
+				hasPhoto:         !!values.photoUri,
+				titleLength:      values.name.length,
+				descriptionLength: values.description.length,
+				urgency:          values.urgency,
+				species:          values.species,
+				tags:             values.tags ?? [],
+			},
+		}));
 		try {
 			const created = await casesApi.create(
 				{
@@ -235,13 +347,43 @@ export default function ReportScreen() {
 				values.photoUri,
 			);
 			dispatch(upsertCase(created));
+			dispatch(reportCaseCreated(created));
+			dispatch(reportInteractionRecorded({
+				name:    'report_submit_succeeded',
+				details: {
+					caseId: created.id,
+					status: created.status,
+				},
+			}));
 			router.replace('/(main)/home');
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Error al publicar el reporte';
 			setSubmitError(msg);
+			dispatch(reportSubmissionFailed(msg));
+			dispatch(reportInteractionRecorded({
+				name:    'report_submit_failed',
+				details: { message: msg },
+			}));
 		} finally {
 			setBeamActive(false);
 		}
+	}
+
+	function onInvalid(errorsFound: FieldErrors<FormValues>) {
+		dispatch(reportInteractionRecorded({
+			name:    'report_validation_failed',
+			details: { fields: Object.keys(errorsFound) },
+		}));
+	}
+
+	function closeReport() {
+		dispatch(reportFlowCancelled({ reason: 'report_closed' }));
+		router.back();
+	}
+
+	function retakePhoto() {
+		dispatch(reportInteractionRecorded({ name: 'report_retake_photo_pressed' }));
+		router.replace('/(main)/camera');
 	}
 
 	const selectedTags = tagsField.value ?? [];
@@ -259,7 +401,7 @@ export default function ReportScreen() {
 			>
 				{/* 1 · Header */}
 				<View style={styles.header}>
-					<Pressable style={styles.closeBtn} onPress={() => router.back()} hitSlop={12}>
+					<Pressable style={styles.closeBtn} onPress={closeReport} hitSlop={12}>
 						<Icon name="close" size={20} color={tokens.color.text} />
 					</Pressable>
 					<View style={styles.headerCenter}>
@@ -286,7 +428,7 @@ export default function ReportScreen() {
 				{analysisStatus === 'error' && (
 					<View style={styles.aiBannerError}>
 						<Icon name="bolt" size={15} color="#92400E" />
-						<Text style={styles.aiBannerErrorText}>{'No pudimos analizar la foto. Completá los campos manualmente.'}</Text>
+						<Text style={styles.aiBannerErrorText}>{'No pudimos analizar la foto. Completa los campos manualmente.'}</Text>
 					</View>
 				)}
 
@@ -306,6 +448,11 @@ export default function ReportScreen() {
 					onChangeText={(t) => {
 						userEditedName.current = true;
 						nameField.onChange(t);
+						dispatch(reportDraftPatched({ title: t }));
+						dispatch(reportInteractionRecorded({
+							name:    'report_title_changed',
+							details: { length: t.length },
+						}));
 					}}
 					returnKeyType="done"
 				/>
@@ -324,7 +471,7 @@ export default function ReportScreen() {
 							/>
 							<Pressable
 								style={styles.retakeBtn}
-								onPress={() => router.replace('/(main)/camera')}
+								onPress={retakePhoto}
 							>
 								<Icon name="flip" size={14} color="#fff" />
 								<Text style={styles.retakeLabel}>{'Repetir'}</Text>
@@ -351,7 +498,14 @@ export default function ReportScreen() {
 									{ backgroundColor: opt.bg },
 									selected && { borderColor: opt.color, borderWidth: 2 },
 								]}
-								onPress={() => urgencyField.onChange(opt.value)}
+								onPress={() => {
+									urgencyField.onChange(opt.value);
+									dispatch(reportDraftPatched({ urgency: opt.value }));
+									dispatch(reportInteractionRecorded({
+										name:    'report_urgency_selected',
+										details: { value: opt.value },
+									}));
+								}}
 							>
 								<Text style={styles.urgencyEmoji}>{opt.emoji}</Text>
 								<Text style={[styles.urgencyLabel, selected && { color: opt.color }]}>
@@ -374,7 +528,14 @@ export default function ReportScreen() {
 									styles.speciesBtn,
 									selected && styles.speciesBtnSelected,
 								]}
-								onPress={() => speciesField.onChange(opt.value)}
+								onPress={() => {
+									speciesField.onChange(opt.value);
+									dispatch(reportDraftPatched({ species: opt.value }));
+									dispatch(reportInteractionRecorded({
+										name:    'report_species_selected',
+										details: { value: opt.value },
+									}));
+								}}
 							>
 								<Text style={styles.speciesEmoji}>{opt.emoji}</Text>
 								<Text style={[
@@ -419,6 +580,11 @@ export default function ReportScreen() {
 						onChangeText={(t) => {
 							userEditedDesc.current = true;
 							descField.onChange(t);
+							dispatch(reportDraftPatched({ description: t }));
+							dispatch(reportInteractionRecorded({
+								name:    'report_description_changed',
+								details: { length: t.length },
+							}));
 						}}
 						textAlignVertical="top"
 					/>
@@ -468,7 +634,7 @@ export default function ReportScreen() {
 			<View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
 				<Pressable
 					style={[styles.submitBtn, isSubmitting && { opacity: 0.7 }]}
-					onPress={handleSubmit(onSubmit)}
+					onPress={handleSubmit(onSubmit, onInvalid)}
 					disabled={isSubmitting}
 				>
 					{isSubmitting ? (

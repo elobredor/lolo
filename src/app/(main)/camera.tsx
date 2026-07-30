@@ -13,7 +13,7 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
 	ActivityIndicator,
 	Pressable,
@@ -24,7 +24,16 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/ui/Icon';
+import { createReportFlowId } from '@/diagnostics/flowLogger';
 import { useLocation } from '@/hooks/useLocation';
+import { useAppDispatch } from '@/store/hooks';
+import {
+	reportDraftPatched,
+	reportFlowCancelled,
+	reportFlowStarted,
+	reportInteractionRecorded,
+	reportScreenEntered,
+} from '@/store/slices/reportFlowSlice';
 import { tokens } from '@/theme/tokens';
 
 // ── Reticle — 4 corner brackets ──────────────────────────────────────────────
@@ -74,6 +83,7 @@ function PermissionRationale({ onRequest, onClose }: { onRequest: () => void; on
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 export default function CameraScreen() {
+	const dispatch = useAppDispatch();
 	const insets  = useSafeAreaInsets();
 	const camRef  = useRef<CameraView>(null);
 	const [facing, setFacing] = useState<'back' | 'front'>('back');
@@ -82,14 +92,73 @@ export default function CameraScreen() {
 
 	function cycleFlash() {
 		setFlash((current) => {
-			if (current === 'off') return 'on';
-			if (current === 'on') return 'auto';
-			return 'off';
+			const next = current === 'off' ? 'on' : current === 'on' ? 'auto' : 'off';
+			dispatch(reportInteractionRecorded({
+				name:    'camera_flash_changed',
+				details: { before: current, after: next },
+			}));
+			return next;
 		});
 	}
 
 	const [permission, requestPermission] = useCameraPermissions();
 	const { coords, address, loading: locLoading } = useLocation();
+
+	useEffect(() => {
+		dispatch(reportFlowStarted({
+			flowId: createReportFlowId(),
+			source: 'camera',
+		}));
+		dispatch(reportScreenEntered('camera'));
+		dispatch(reportInteractionRecorded({ name: 'camera_screen_mounted' }));
+	}, [dispatch]);
+
+	useEffect(() => {
+		dispatch(reportDraftPatched({
+			latitude:  coords.latitude,
+			longitude: coords.longitude,
+			address,
+		}));
+		dispatch(reportInteractionRecorded({
+			name:    locLoading ? 'location_resolving' : 'location_resolved',
+			details: {
+				latitude:          coords.latitude,
+				longitude:         coords.longitude,
+				address,
+				usedFallbackValue: locLoading,
+			},
+		}));
+	}, [address, coords.latitude, coords.longitude, dispatch, locLoading]);
+
+	useEffect(() => {
+		if (!permission) return;
+		dispatch(reportInteractionRecorded({
+			name:    'camera_permission_state',
+			details: {
+				granted:     permission.granted,
+				canAskAgain: permission.canAskAgain,
+				status:      permission.status,
+			},
+		}));
+	}, [dispatch, permission]);
+
+	async function handlePermissionRequest() {
+		dispatch(reportInteractionRecorded({ name: 'camera_permission_requested' }));
+		const result = await requestPermission();
+		dispatch(reportInteractionRecorded({
+			name:    'camera_permission_result',
+			details: {
+				granted:     result.granted,
+				canAskAgain: result.canAskAgain,
+				status:      result.status,
+			},
+		}));
+	}
+
+	function closeCamera(reason: string) {
+		dispatch(reportFlowCancelled({ reason }));
+		router.back();
+	}
 
 	// ── Permission not determined yet ────────────────────────────────────────
 	if (!permission) {
@@ -100,19 +169,32 @@ export default function CameraScreen() {
 	if (!permission.granted) {
 		return (
 			<PermissionRationale
-				onRequest={requestPermission}
-				onClose={() => router.back()}
+				onRequest={() => void handlePermissionRequest()}
+				onClose={() => closeCamera('camera_permission_declined')}
 			/>
 		);
 	}
 
 	// ── Take picture ─────────────────────────────────────────────────────────
 	async function shoot() {
-		if (shooting || !camRef.current) return;
+		if (shooting || !camRef.current) {
+			dispatch(reportInteractionRecorded({
+				name:    'camera_shutter_ignored',
+				details: { shooting, cameraReady: !!camRef.current },
+			}));
+			return;
+		}
+		dispatch(reportInteractionRecorded({
+			name:    'camera_shutter_pressed',
+			details: { facing, flash },
+		}));
 		setShooting(true);
 		try {
 			const photo = await camRef.current.takePictureAsync({ quality: 0.9 });
-			if (!photo) return;
+			if (!photo) {
+				dispatch(reportInteractionRecorded({ name: 'camera_photo_missing' }));
+				return;
+			}
 
 			const compressed = await ImageManipulator.manipulateAsync(
 				photo.uri,
@@ -120,6 +202,24 @@ export default function CameraScreen() {
 				{ compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
 			);
 
+			dispatch(reportDraftPatched({
+				photoUri:  compressed.uri,
+				latitude:  coords.latitude,
+				longitude: coords.longitude,
+				address,
+			}));
+			dispatch(reportInteractionRecorded({
+				name:    'camera_photo_prepared',
+				details: {
+					source:         'camera',
+					originalWidth:  photo.width,
+					originalHeight: photo.height,
+					outputWidth:    compressed.width,
+					outputHeight:   compressed.height,
+					latitude:       coords.latitude,
+					longitude:      coords.longitude,
+				},
+			}));
 			router.replace({
 				pathname: '/(main)/report',
 				params: {
@@ -129,8 +229,13 @@ export default function CameraScreen() {
 					address:  address,
 				},
 			});
-		} catch {
-			// silently ignore — stay on camera
+		} catch (error) {
+			dispatch(reportInteractionRecorded({
+				name:    'camera_capture_failed',
+				details: {
+					message: error instanceof Error ? error.message : 'Error desconocido',
+				},
+			}));
 		} finally {
 			setShooting(false);
 		}
@@ -138,27 +243,57 @@ export default function CameraScreen() {
 
 	// ── Pick from gallery ────────────────────────────────────────────────────
 	async function pickFromGallery() {
-		const result = await ImagePicker.launchImageLibraryAsync({
-			mediaTypes: ImagePicker.MediaTypeOptions.Images,
-			quality:    0.9,
-		});
-		if (result.canceled || !result.assets[0]) return;
+		dispatch(reportInteractionRecorded({ name: 'gallery_opened' }));
+		try {
+			const result = await ImagePicker.launchImageLibraryAsync({
+				mediaTypes: ImagePicker.MediaTypeOptions.Images,
+				quality:    0.9,
+			});
+			if (result.canceled || !result.assets[0]) {
+				dispatch(reportInteractionRecorded({ name: 'gallery_selection_cancelled' }));
+				return;
+			}
 
-		const compressed = await ImageManipulator.manipulateAsync(
-			result.assets[0].uri,
-			[{ resize: { width: 1600 } }],
-			{ compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
-		);
+			const selected = result.assets[0];
+			const compressed = await ImageManipulator.manipulateAsync(
+				selected.uri,
+				[{ resize: { width: 1600 } }],
+				{ compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
+			);
 
-		router.replace({
-			pathname: '/(main)/report',
-			params: {
-				photoUri: compressed.uri,
-				lat:      String(coords.latitude),
-				lng:      String(coords.longitude),
-				address:  address,
-			},
-		});
+			dispatch(reportDraftPatched({
+				photoUri:  compressed.uri,
+				latitude:  coords.latitude,
+				longitude: coords.longitude,
+				address,
+			}));
+			dispatch(reportInteractionRecorded({
+				name:    'gallery_photo_prepared',
+				details: {
+					source:         'gallery',
+					originalWidth:  selected.width,
+					originalHeight: selected.height,
+					outputWidth:    compressed.width,
+					outputHeight:   compressed.height,
+				},
+			}));
+			router.replace({
+				pathname: '/(main)/report',
+				params: {
+					photoUri: compressed.uri,
+					lat:      String(coords.latitude),
+					lng:      String(coords.longitude),
+					address:  address,
+				},
+			});
+		} catch (error) {
+			dispatch(reportInteractionRecorded({
+				name:    'gallery_selection_failed',
+				details: {
+					message: error instanceof Error ? error.message : 'Error desconocido',
+				},
+			}));
+		}
 	}
 
 	return (
@@ -179,7 +314,7 @@ export default function CameraScreen() {
 
 			{/* Top bar */}
 			<View style={[styles.topBar, { top: insets.top + 8 }]}>
-				<Pressable style={styles.iconBtn} onPress={() => router.back()}>
+				<Pressable style={styles.iconBtn} onPress={() => closeCamera('camera_closed')}>
 					<Icon name="close" size={18} color="#fff" />
 				</Pressable>
 				<GpsPill address={address} loading={locLoading} />
@@ -227,7 +362,14 @@ export default function CameraScreen() {
 					{/* Flip */}
 					<Pressable
 						style={styles.sideBtn}
-						onPress={() => setFacing(f => f === 'back' ? 'front' : 'back')}
+						onPress={() => setFacing((current) => {
+							const next = current === 'back' ? 'front' : 'back';
+							dispatch(reportInteractionRecorded({
+								name:    'camera_facing_changed',
+								details: { before: current, after: next },
+							}));
+							return next;
+						})}
 					>
 						<Icon name="flip" size={22} color="#fff" />
 					</Pressable>

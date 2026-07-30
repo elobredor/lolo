@@ -18,6 +18,7 @@ import { PersistGate } from 'redux-persist/integration/react';
 import { useAppSelector } from '@/store/hooks';
 import { store, persistor } from '@/store';
 import { ThemeProvider as LoloThemeProvider } from '@/theme/ThemeProvider';
+import { NavigationDiagnostics } from '@/diagnostics/NavigationDiagnostics';
 
 // Reactotron — conditional dev import
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -76,6 +77,7 @@ function RootLayoutInner() {
 				<LoloThemeProvider>
 					<ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
 						<AuthGuard />
+						<NavigationDiagnostics />
 						<Stack screenOptions={{ headerShown: false }}>
 							<Stack.Screen name="index" />
 							<Stack.Screen name="(auth)" />

@@ -2,6 +2,13 @@
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
+## Documentación del producto
+
+- [Flujo de datos pantalla por pantalla](docs/flujo-datos.md)
+- [Contrato backend ideal v2](docs/backend-contract-v2.md)
+- [Contrato heredado observado](docs/backend-contract.md)
+- [Arquitectura de backend objetivo](docs/backend-architecture.md)
+
 ## Get started
 
 1. Install dependencies

@@ -1,5 +1,9 @@
 import axios, { type AxiosRequestConfig } from 'axios';
 
+import {
+	recordFlowEvent,
+	sanitizeDiagnosticValue,
+} from '@/diagnostics/flowLogger';
 import { isMockToken } from '@/mocks/auth';
 import { BASE_URL_API, REQUEST_TIMEOUT } from '@/services/constants';
 import { store } from '@/store';
@@ -14,6 +18,45 @@ export const httpClient = axios.create({
 
 const MOCK_SESSION_MESSAGE = 'Modo exploración: esta acción necesita una cuenta.';
 
+interface FlowRequestContext {
+	id:        string;
+	startedAt: number;
+	flowId:    string | null;
+	screen:    string | null;
+}
+
+type DiagnosticAxiosConfig = AxiosRequestConfig & {
+	_flowRequest?: FlowRequestContext;
+};
+
+function currentFlowContext(): Pick<FlowRequestContext, 'flowId' | 'screen'> {
+	const reportFlow = store.getState().reportFlow;
+	return {
+		flowId: reportFlow.flowId,
+		screen: reportFlow.currentScreen,
+	};
+}
+
+function summarizeBody(data: unknown): unknown {
+	if (typeof FormData !== 'undefined' && data instanceof FormData) {
+		return { type: 'FormData', note: 'Contenido binario omitido' };
+	}
+	return sanitizeDiagnosticValue(data);
+}
+
+function interactionIdFrom(headers: unknown): string | null {
+	if (!headers || typeof headers !== 'object') return null;
+	const candidate = headers as {
+		get?: (name: string) => unknown;
+		[key: string]: unknown;
+	};
+	const value =
+		candidate.get?.('x-interaction-id') ??
+		candidate['x-interaction-id'] ??
+		candidate['X-Interaction-Id'];
+	return typeof value === 'string' ? value : null;
+}
+
 // ── Request: inject Bearer token ──────────────────────────────────────────────
 
 httpClient.interceptors.request.use(async (config) => {
@@ -24,6 +67,27 @@ httpClient.interceptors.request.use(async (config) => {
 	if (token && !isMockToken(token)) {
 		config.headers.Authorization = `Bearer ${token}`;
 	}
+	const context = currentFlowContext();
+	const diagnosticConfig = config as DiagnosticAxiosConfig;
+	diagnosticConfig._flowRequest = {
+		id:        `request-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+		startedAt: Date.now(),
+		...context,
+	};
+	recordFlowEvent({
+		kind:   'network',
+		name:   'http_request_started',
+		flowId: context.flowId,
+		screen: context.screen,
+		details: {
+			requestId: diagnosticConfig._flowRequest.id,
+			method:    config.method?.toUpperCase() ?? 'GET',
+			url:       config.url,
+			baseURL:   config.baseURL,
+			params:    sanitizeDiagnosticValue(config.params),
+			body:      summarizeBody(config.data),
+		},
+	});
 	return config;
 });
 
@@ -38,9 +102,48 @@ function processQueue(error: unknown, token: string | null): void {
 }
 
 httpClient.interceptors.response.use(
-	(response) => response,
+	(response) => {
+		const context = (response.config as DiagnosticAxiosConfig)._flowRequest;
+		const current = currentFlowContext();
+		recordFlowEvent({
+			kind:   'network',
+			name:   'http_request_succeeded',
+			flowId: context?.flowId ?? current.flowId,
+			screen: context?.screen ?? current.screen,
+			details: {
+				requestId:          context?.id ?? null,
+				method:             response.config.method?.toUpperCase() ?? 'GET',
+				url:                response.config.url,
+				status:             response.status,
+				durationMs:         context ? Date.now() - context.startedAt : null,
+				backendInteractionId: interactionIdFrom(response.headers),
+				response:           sanitizeDiagnosticValue(response.data),
+			},
+		});
+		return response;
+	},
 	async (error) => {
 		const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
+		const context = (error.config as DiagnosticAxiosConfig | undefined)?._flowRequest;
+		const current = currentFlowContext();
+		recordFlowEvent({
+			kind:   'network',
+			name:   'http_request_failed',
+			flowId: context?.flowId ?? current.flowId,
+			screen: context?.screen ?? current.screen,
+			details: {
+				requestId:          context?.id ?? null,
+				method:             error.config?.method?.toUpperCase() ?? 'UNKNOWN',
+				url:                error.config?.url ?? null,
+				status:             error.response?.status ?? null,
+				code:               error.code ?? null,
+				message:            error.message ?? null,
+				durationMs:         context ? Date.now() - context.startedAt : null,
+				willAttemptRefresh: error.response?.status === 401 && !originalRequest?._retry,
+				backendInteractionId: interactionIdFrom(error.response?.headers),
+				response:           sanitizeDiagnosticValue(error.response?.data),
+			},
+		});
 
 		// Sesión de exploración: no hay nada que refrescar y no debe cerrarse
 		// la sesión. Se rechaza con un mensaje que el usuario pueda entender.

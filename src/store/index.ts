@@ -9,6 +9,8 @@ import authReducer, { logout } from '@/store/slices/authSlice';
 import casesReducer       from '@/store/slices/casesSlice';
 import chatReducer        from '@/store/slices/chatSlice';
 import rescuePlanReducer, { rescuePlanMigrations } from '@/store/slices/rescuePlanSlice';
+import reportFlowReducer  from '@/store/slices/reportFlowSlice';
+import { flowDiagnosticsMiddleware } from '@/diagnostics/flowDiagnosticsMiddleware';
 import { mmkvStorage }    from './mmkvStorage';
 
 const chatPersistConfig = {
@@ -30,6 +32,7 @@ const appReducer = combineReducers({
 	cases:      casesReducer,
 	chat:       persistReducer(chatPersistConfig, chatReducer),
 	rescuePlan: persistReducer(rescuePlanPersistConfig, rescuePlanReducer),
+	reportFlow: reportFlowReducer,
 });
 
 type AppState = ReturnType<typeof appReducer>;
@@ -92,7 +95,7 @@ export const store = configureStore({
 			serializableCheck: {
 				ignoredActions: [FLUSH, REHYDRATE, PAUSE, PERSIST, PURGE, REGISTER],
 			},
-		}),
+		}).concat(flowDiagnosticsMiddleware),
 	devTools: process.env.NODE_ENV !== 'production',
 	enhancers: (getDefault) => getDefault().concat(enhancers),
 });

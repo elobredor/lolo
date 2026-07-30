@@ -3,11 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 
+import { createReportFlowId } from '@/diagnostics/flowLogger';
 import { useLocation } from '@/hooks/useLocation';
 import { socketClient } from '@/realtime/socketClient';
 import { GOOGLE_MAPS_API_KEY } from '@/services/constants';
 import { useAppDispatch } from '@/store/hooks';
 import { upsertCase } from '@/store/slices/casesSlice';
+import {
+	reportFlowStarted,
+	reportInteractionRecorded,
+} from '@/store/slices/reportFlowSlice';
 import { tokens } from '@/theme/tokens';
 import { BARRANQUILLA_REGION } from '@/types/case';
 import { adaptBackendCase } from '@/services/api/adapters/caseAdapter';
@@ -178,6 +183,21 @@ export function MapScreen() {
 		);
 	};
 
+	const handleReport = () => {
+		dispatch(reportFlowStarted({
+			flowId: createReportFlowId(),
+			source: 'map_report_button',
+		}));
+		dispatch(reportInteractionRecorded({
+			name:    'map_report_button_pressed',
+			details: {
+				latitude:  coords.latitude,
+				longitude: coords.longitude,
+			},
+		}));
+		router.push('/(main)/camera');
+	};
+
 	return (
 		<View style={styles.container}>
 			<MapView
@@ -232,7 +252,7 @@ export function MapScreen() {
 			)}
 
 			<MapFab
-				onReport={() => router.push('/(main)/camera')}
+				onReport={handleReport}
 				onRecenter={handleRecenter}
 			/>
 		</View>
