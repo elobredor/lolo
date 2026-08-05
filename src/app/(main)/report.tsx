@@ -181,8 +181,9 @@ export default function ReportScreen() {
 	const userEditedDesc = useRef(false);
 	const userEditedName = useRef(false);
 
-	const [submitError, setSubmitError] = useState<string | null>(null);
-	const [beamActive, setBeamActive]   = useState(false);
+	const [submitError, setSubmitError]     = useState<string | null>(null);
+	const [beamActive, setBeamActive]       = useState(false);
+	const [justPublished, setJustPublished] = useState(false);
 
 	const photoUri = params.photoUri ?? '';
 	const {
@@ -355,6 +356,8 @@ export default function ReportScreen() {
 					status: created.status,
 				},
 			}));
+			setJustPublished(true);
+			await new Promise((resolve) => setTimeout(resolve, 450));
 			router.replace('/(main)/home');
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Error al publicar el reporte';
@@ -366,6 +369,7 @@ export default function ReportScreen() {
 			}));
 		} finally {
 			setBeamActive(false);
+			setJustPublished(false);
 		}
 	}
 
@@ -391,6 +395,12 @@ export default function ReportScreen() {
 	return (
 		<View style={[styles.root, { paddingBottom: insets.bottom + 88 }]}>
 			<SignalBeam active={beamActive} />
+			{justPublished && (
+				<View style={styles.publishedBanner} pointerEvents="none">
+					<Icon name="checkCircle" size={16} color="#fff" />
+					<Text style={styles.publishedBannerText}>¡Reporte publicado!</Text>
+				</View>
+			)}
 
 			{/* ── Scroll body ───────────────────────────────────────────────── */}
 			<ScrollView
@@ -665,6 +675,27 @@ const styles = StyleSheet.create({
 		padding:    20,
 		paddingTop: 56,
 		gap:        4,
+	},
+
+	publishedBanner: {
+		position:        'absolute',
+		bottom:          110,
+		left:            20,
+		right:           20,
+		flexDirection:   'row',
+		alignItems:      'center',
+		justifyContent:  'center',
+		gap:             8,
+		paddingVertical: 12,
+		borderRadius:    tokens.radius.pill,
+		backgroundColor: tokens.color.success,
+		zIndex:          51,
+		...tokens.shadow.md,
+	},
+	publishedBannerText: {
+		fontFamily: tokens.font.head,
+		fontSize:   14,
+		color:      '#fff',
 	},
 
 	// ── Header ────────────────────────────────────────────────────────────────

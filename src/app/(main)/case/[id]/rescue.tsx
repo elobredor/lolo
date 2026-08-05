@@ -9,8 +9,9 @@
  *   - ai:rescueStart via useAiChat
  *   - Inicializa el plan en Redux si no existe
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+	ActivityIndicator,
 	Animated,
 	FlatList,
 	Linking,
@@ -358,11 +359,44 @@ export default function RescueScreen() {
 	const rescueComplete = rescueSteps.length > 0 && rescueSteps.every(isStepComplete);
 	const lastRescueStepId = rescueSteps[rescueSteps.length - 1]?.id;
 
+	// El caso solo cuenta como rescatado cuando el SERVIDOR lo confirma, no
+	// cuando el plan local termina — evita fingir éxito ante un fallo de red.
+	const caseConfirmedRescued = storeCase?.status === 'rescatado';
+
+	// ── Confirmar el rescate en el servidor cuando el plan se completa ───────
+	const [completingRescue, setCompletingRescue] = useState(false);
+	const [rescueCompletionError, setRescueCompletionError] = useState<string | null>(null);
+	const rescueCompletedRef = useRef(false);
+
+	const confirmRescue = useCallback(async () => {
+		if (!id) return;
+		rescueCompletedRef.current = true;
+		setCompletingRescue(true);
+		setRescueCompletionError(null);
+		try {
+			await casesApi.markRescued(id);
+			const updated = await casesApi.getById(id);
+			dispatch(upsertCase(updated));
+		} catch (e) {
+			rescueCompletedRef.current = false; // permitir reintento
+			setRescueCompletionError(
+				e instanceof Error ? e.message : 'No se pudo completar el rescate',
+			);
+		} finally {
+			setCompletingRescue(false);
+		}
+	}, [id, dispatch]);
+
+	useEffect(() => {
+		if (!rescueComplete || !id || rescueCompletedRef.current) return;
+		confirmRescue();
+	}, [rescueComplete, id, confirmRescue]);
+
 	// ── Animación de entrada del hero "rescueComplete" ───────────────────────
 	const celebrateOpacity = useRef(new Animated.Value(0)).current;
 	const celebrateScale   = useRef(new Animated.Value(0.92)).current;
 	useEffect(() => {
-		if (!rescueComplete) {
+		if (!caseConfirmedRescued) {
 			celebrateOpacity.setValue(0);
 			celebrateScale.setValue(0.92);
 			return;
@@ -375,7 +409,7 @@ export default function RescueScreen() {
 				toValue: 1, friction: 6, tension: 90, useNativeDriver: true,
 			}),
 		]).start();
-	}, [rescueComplete, celebrateOpacity, celebrateScale]);
+	}, [caseConfirmedRescued, celebrateOpacity, celebrateScale]);
 
 	const goToEvolution = () => {
 		if (!id) return;
@@ -474,7 +508,7 @@ export default function RescueScreen() {
 					/>
 
 					<ChatInputDock keyboardInset={keyboardInset} safeBottom={insets.bottom}>
-						{rescueComplete && (
+						{caseConfirmedRescued && (
 							<Pressable
 								style={chatStyles.evolutionBanner}
 								onPress={goToEvolution}
@@ -494,6 +528,15 @@ export default function RescueScreen() {
 								</View>
 								<Icon name="arrow" size={16} color={tokens.color.success} />
 							</Pressable>
+						)}
+						{rescueComplete && !caseConfirmedRescued && rescueCompletionError != null && (
+							<View style={chatStyles.evolutionBanner}>
+								<Icon name="bolt" size={16} color={tokens.color.danger} />
+								<Text style={chatStyles.errorText}>{rescueCompletionError}</Text>
+								<Pressable onPress={confirmRescue} hitSlop={8}>
+									<Text style={chatStyles.retryLabel}>Reintentar</Text>
+								</Pressable>
+							</View>
 						)}
 						{error != null && (
 							<View style={chatStyles.errorRow}>
@@ -532,7 +575,7 @@ export default function RescueScreen() {
 					contentContainerStyle={planStyles.list}
 					showsVerticalScrollIndicator={false}
 				>
-					{rescueComplete ? (
+					{caseConfirmedRescued ? (
 						<Animated.View
 							style={{
 								opacity:   celebrateOpacity,
@@ -575,6 +618,23 @@ export default function RescueScreen() {
 								</Text>
 							</LinearGradient>
 						</Animated.View>
+					) : rescueComplete ? (
+						<View style={planStyles.confirmingCard}>
+							{completingRescue ? (
+								<>
+									<ActivityIndicator color={tokens.color.success} />
+									<Text style={planStyles.confirmingText}>Confirmando el rescate…</Text>
+								</>
+							) : rescueCompletionError != null ? (
+								<>
+									<Icon name="bolt" size={18} color={tokens.color.danger} />
+									<Text style={planStyles.confirmingErrorText}>{rescueCompletionError}</Text>
+									<Pressable style={planStyles.retryBtn} onPress={confirmRescue}>
+										<Text style={planStyles.retryBtnText}>Reintentar</Text>
+									</Pressable>
+								</>
+							) : null}
+						</View>
 					) : null}
 
 					{rescueSteps.map((step, idx) => {
@@ -629,7 +689,7 @@ export default function RescueScreen() {
 										</>
 									)}
 
-									{rescueComplete && isLastRescueStep && isStepComplete(step) && (
+									{caseConfirmedRescued && isLastRescueStep && isStepComplete(step) && (
 										<Pressable
 											style={planStyles.evolutionInlineBtn}
 											onPress={goToEvolution}
@@ -896,6 +956,11 @@ const chatStyles = StyleSheet.create({
 		color:      tokens.color.danger,
 		flex:       1,
 	},
+	retryLabel: {
+		fontFamily: tokens.font.head,
+		fontSize:   12,
+		color:      tokens.color.danger,
+	},
 	structuredCardPhone: {
 		fontFamily: tokens.font.body,
 		fontSize:   13,
@@ -1093,6 +1158,41 @@ const planStyles = StyleSheet.create({
 		fontFamily: tokens.font.head,
 		fontSize:   14,
 		color:      tokens.color.success,
+	},
+	confirmingCard: {
+		alignItems:      'center',
+		justifyContent:  'center',
+		gap:             10,
+		borderRadius:    tokens.radius.lg,
+		paddingVertical: 28,
+		paddingHorizontal: 22,
+		marginBottom:    22,
+		backgroundColor: tokens.color.surface,
+		...tokens.shadow.sm,
+	},
+	confirmingText: {
+		fontFamily: tokens.font.soft,
+		fontSize:   14,
+		color:      tokens.color.textSoft,
+		textAlign:  'center',
+	},
+	confirmingErrorText: {
+		fontFamily: tokens.font.soft,
+		fontSize:   14,
+		color:      tokens.color.danger,
+		textAlign:  'center',
+	},
+	retryBtn: {
+		marginTop:         4,
+		paddingVertical:   10,
+		paddingHorizontal: 20,
+		borderRadius:      tokens.radius.pill,
+		backgroundColor:   tokens.color.danger,
+	},
+	retryBtnText: {
+		fontFamily: tokens.font.head,
+		fontSize:   13,
+		color:      '#fff',
 	},
 	allDoneHero: {
 		alignItems:      'center',

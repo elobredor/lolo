@@ -72,6 +72,7 @@ días, y moderación después.
 | `users` | se conserva | `id` es el identificador único de P5 |
 | `cases` | **se extiende** | columnas nuevas abajo |
 | `conversations`, `conversation_messages` | se conservan | asistente privado por `(case,user)` |
+| `conversation_attachments` | **nueva** | fotos privadas del asistente; no reutiliza media pública |
 | `case_events` | **nueva** | reemplaza `timeline[]` embebido |
 | `case_media` | **nueva** | reemplaza `photos[]` + `/evolution` + `finalPhoto` |
 | `case_participants` | **nueva** | reemplaza `rescuers[]` |
@@ -80,7 +81,7 @@ días, y moderación después.
 | `case_threads`, `case_thread_members`, `case_messages`, `case_message_reads` | **nuevas** | coordinación privada del equipo, separada de la IA |
 | `case_updates`, `case_update_media`, `case_tasks` | **nuevas** | progreso y pendientes durante días o semanas |
 | `case_closures` | **nueva** | razón, actor, resumen y reaperturas sin borrar historial |
-| `user_case_preferences`, `user_case_inbox` | **nuevas** | preferencias y proyección de `Mis casos` |
+| `user_case_preferences`, `user_case_inbox`, `user_activity_items` | **nuevas** | preferencias, `Mis casos` y feed personal deduplicado |
 | `case_stories`, `case_reactions`, `case_comments` | **nuevas** | comunidad |
 | `request_idempotency` | **nueva** | soporte de P4 para multipart |
 | `interaction_audit` | **nueva** | trazabilidad operativa redactada por interacción |
@@ -97,6 +98,9 @@ ALTER TABLE cases
        CHECK (species IN ('perro','gato','otro')),
   ADD COLUMN tags           TEXT[] NOT NULL DEFAULT '{}',
   ADD COLUMN address        TEXT,
+  ADD COLUMN address_source TEXT
+       CHECK (address_source IN ('device','reverse_geocoded','user')),
+  ADD COLUMN location_accuracy_m INTEGER,
 
   -- Materialización derivable (§2). La verdad está en case_events.
   ADD COLUMN status         TEXT NOT NULL DEFAULT 'avistado'
@@ -125,7 +129,6 @@ ALTER TABLE cases
   ADD COLUMN last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
   ADD COLUMN cover_media_id UUID,
-  ADD COLUMN viewers_count  INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN coming_count   INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN last_event_seq BIGINT  NOT NULL DEFAULT 0,
   ADD COLUMN geog           geography(Point,4326)
@@ -148,6 +151,11 @@ ALTER TABLE cases
     (closed_at IS NOT NULL AND closure_reason IS NOT NULL AND closed_by IS NOT NULL)
   );
 ```
+
+La presencia no se materializa en `cases`: vive en un store efímero por
+conexión/dispositivo. Al responder a un usuario se calcula
+`otherViewersCount`, excluyendo todas sus conexiones. `coming_count`, en cambio,
+sí es una proyección durable de participantes activos.
 
 ### 3.3 `case_events` — fuente de verdad
 
@@ -191,9 +199,9 @@ CREATE INDEX ix_events_public    ON case_events (case_id, seq) WHERE visibility 
 | `atencion_vet` | `med` | Visita veterinaria registrada |
 | `foto_evolucion` | `eye` | Se subió una foto de seguimiento |
 | `adoptado` | `home` | Adopción completada |
-| `historia_publicada` | `home` | Se cerró el ciclo |
+| `historia_publicada` | `home` | Se publicó una historia opcional |
 | `caso_reabierto` | `flag` | Se revirtió un latch |
-| `caso_cerrado` | `flag` | Desenlace sin rescate |
+| `caso_cerrado` | `flag` | Terminó la coordinación operativa |
 
 ⚠️ **Regla de compatibilidad:** el cliente mapea `eventType → icono` con un diccionario cerrado y cae a `BACKEND_ICON_MAP[icon]` si no hay match ([caseAdapter.ts:40-49](../src/services/api/adapters/caseAdapter.ts#L40-L49)). Todo tipo nuevo **debe** venir con un `icon` dentro de `{flag, walking, run, eye, check, home, med, shield}`, o el evento aparece con la banderita de "reporte" y ensucia la bitácora.
 
@@ -346,16 +354,19 @@ Resumen —el DDL completo sigue el mismo patrón:
 | `case_closures` | `reason`, `summary`, `closed_by`, `closed_at`, `reopened_at` | Auditoría de cada cierre y reapertura |
 | `user_case_preferences` | `(user_id,case_id)` único, `notification_mode`, `archived_at` | Silenciar o archivar solo para una persona |
 | `user_case_inbox` | `(user_id,case_id)` único, `attention`, `next_action`, `unread_count` | Proyección reconstruible para `Mis casos` |
+| `user_activity_items` | `(user_id,dedupe_key)` único, `type`, `priority`, `read_at`, `route` | Actividad relevante por destinatario; no duplica todos los eventos |
 | `case_stories` | `case_id` único, `cover_media_id`, `published_at` | Historia pública opcional; no cierra el caso |
 | `case_reactions`, `case_comments` | apuntan al **caso**, con `media_id` opcional | La gente reacciona durante la evolución, antes del cierre; la historia solo lo agrega |
 
 `case_events`, custodias, tareas, mensajes y actualizaciones son fuente de verdad.
-`user_case_inbox` es una proyección actualizada por outbox: si se corrompe se
-reconstruye sin perder información de dominio.
+`user_case_inbox` y `user_activity_items` son proyecciones actualizadas por
+outbox: si se corrompen se reconstruyen sin perder información de dominio.
 
 La conversación privada con Lolo continúa en `conversations`; el thread del
 equipo usa tablas propias. Esta separación impide que una nota sensible del
 equipo termine en el prompt o en comentarios públicos por accidente.
+`conversation_attachments` pertenece a `(conversation,user,case)`, usa objetos
+privados y URLs firmadas; nunca apunta implícitamente a `case_media`.
 
 ### 3.8 Auditoría operativa por interacción
 
@@ -425,11 +436,11 @@ sensible.
 
 | # | Transición | Endpoint | Quién | Efecto | Evento | Socket |
 |---|---|---|---|---|---|---|
-| **T0** | ∅ → `avistado` | `POST /cases` | autenticado | crea caso + participante `reportante` + media `reporte` | `reporte` | `zone:newCase` |
-| **T1** | → `en_camino` | `POST /cases/:id/coming` | cualquiera, **incluido el reportante** | upsert participante `(rescatista, en_camino)` | `en_camino` (solo la 1ª vez del usuario) | `case:newComing` · `case:comingChanged` · `case:statusChanged` |
-| **T2** | → `avistado` | `DELETE /cases/:id/coming` ⭐ | el propio usuario | `state='cancelado'` + recompute | `cancelo_camino` | `case:cancelComing` · `case:comingChanged` · `case:statusChanged` solo si no queda nadie |
+| **T0** | ∅ → `avistado` | `POST /cases` | autenticado | crea caso + participante `reportante` + media `reporte` | `reporte` | `zone:caseUpserted` |
+| **T1** | → `en_camino` | `POST /cases/:id/coming` | cualquiera, **incluido el reportante** | upsert participante `(rescatista, en_camino)` | `en_camino` (solo la 1ª vez del usuario) | `case:comingChanged` · `case:statusChanged` |
+| **T2** | → `avistado` | `DELETE /cases/:id/coming` ⭐ | el propio usuario | `state='cancelado'` + recompute | `cancelo_camino` | `case:comingChanged` · `case:statusChanged` solo si no queda nadie |
 | **T3** | → `en_rescate` | `POST /cases/:id/arrived` | cualquiera | **auto-crea el `coming`** si falta; `state='en_sitio'` | `llegada` | `case:statusChanged` · `case:comingChanged` |
-| **T4** | → `rescatado` | `POST /cases/:id/rescue` | quien está en sitio, el reportante o moderador | `rescued_at`, `care_anchor_at`, participantes → `completado` | `rescatado` | `case:statusChanged` · `case:rescued` |
+| **T4** | → `rescatado` | `POST /cases/:id/rescue` | quien está en sitio, el reportante o moderador | `rescued_at`, `care_anchor_at`, participantes → `completado` | `rescatado` | `case:statusChanged` |
 | **T5** | → `hogar_temporal` | `POST /cases/:id/foster-home` | quien rescató, reportante o el propio hogar | crea custodia + `fostered_at` | `custodia_asignada` · `hogar_temporal` | `case:statusChanged` |
 | **T6** | → `adoptado` | `POST /cases/:id/adopted` | custodio, rescatista, reportante o moderador | `adoptions='completada'`, `adopted_at`, cierra custodia | `adoptado` | `case:statusChanged` |
 | **T7** | historia publicada | `POST /cases/:id/stories` **multipart** | reportante, rescatista principal, custodio o moderador | media `historia` + `case_stories`; no toca cierre | `historia_publicada` | `case:storyPublished` |
@@ -489,19 +500,18 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 | GET | `/auth/me` — unificado en `{ data }`; `id` debe coincidir con `reporterId` y `rescuers[].userId` |
 | POST | `/cases/:id/coming` · `/arrived` · `/rescue` · `/foster-home` · `/adopted` |
 | GET | `/cases/:id/conversation` · POST `/cases/:id/conversation/messages` |
-| GET | `/ai/plan/:caseId` · PATCH `/ai/plan/:caseId/:stepId` |
 
 ### 5.2 Cambian de contrato
 
 | Ruta | Cambio |
 |---|---|
-| `GET /cases/:id` | Agrega `distanceM`, `tags[]`, `reporter{id,name,avatar}`, `viewersCount`, `comingCount`, `careAnchorAt`, `lastSeq`, `capabilities[]`. `timeline[].t` → `occurredAt` ISO. `rescuers[].eta` → `etaSeconds` + `travelMode` |
-| `GET /cases/nearby` | Agrega `distanceM` y `comingCount`. Acepta filtros `urgency` y `status` |
-| `POST /cases` | Acepta `photo` y `photos`. `tags` normalizados a snake_case. Devuelve el caso completo |
+| `GET /cases/:id` | Agrega `distanceM`, `tags[]`, `reporter{id,name,avatarUrl}`, `presence.otherViewersCount`, `comingCount`, `careAnchorAt`, `lastEventSeq`, `capabilities[]`. `timeline[].t` → `occurredAt` ISO. `rescuers[].eta` → `etaSeconds` + `travelMode` |
+| `GET /cases/nearby` | Devuelve `mapLocation` separada de la ubicación canónica, además de `distanceM` y `comingCount`. Acepta filtros `urgency` y `status` |
+| `POST /cases` | `multipart` con `metadata` JSON y `photo` singular. `tags` en snake_case. Devuelve el caso completo |
 | `POST /cases/:id/coming` | Acepta body `{ etaSeconds?, travelMode? }` |
 | `POST /cases/:id/close` | Pasa a JSON con razón y resumen; valida destino, custodia y tareas. Se acabó la URI local |
-| `GET /cases/:id/timeline` | **Se renombra** a `GET /cases/:id/evolution`. Devuelve `Media[]` sin `day`/`big`/`wide` |
-| `PATCH /ai/plan/:caseId/:stepId` | Acepta `skipped`. Puede disparar T4 |
+| `GET /cases/:id/timeline` | **Se reemplaza** por `GET /cases/:id/media`. Devuelve `Media[]` sin `day`/`big`/`wide` |
+| `PATCH /ai/plan/:caseId/:stepId` | Pasa a `PATCH /cases/:id/rescue-plan/steps/:stepId`; acepta `skipped` y puede confirmar `rescatado` |
 
 ### 5.3 Nuevos
 
@@ -510,7 +520,7 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 | DELETE | `/cases/:id/coming` | Cancelar "voy por él" — cierra el hueco C |
 | POST | `/cases/:id/resolve` | Desenlace sin rescate |
 | POST | `/cases/:id/reopen` | Revertir un latch |
-| GET | `/cases/:id/events?since=<seq>` | Bitácora paginada y resincronización tras reconexión |
+| GET | `/cases/:id/events?afterSeq=<seq>` | Bitácora paginada y resincronización tras reconexión |
 | POST | `/cases/:id/media` | Subida unificada con `kind` |
 | GET | `/cases/:id/media?kind=` | Galería filtrable |
 | GET/POST | `/cases/:id/updates` | Avances longitudinales con media opcional |
@@ -520,11 +530,15 @@ Envelope `{ data: T }` en todo éxito. Errores `{ message, error? }` con `messag
 | PUT | `/cases/:id/coordination/read` | Cursor de lectura y no leídos |
 | GET | `/users/me/cases` | Bandeja multi-caso por atención |
 | PATCH | `/users/me/cases/:id/preferences` | Archivo y notificaciones por usuario |
+| GET | `/users/me/activity` | Feed personal agregado, deduplicado y paginado |
+| PUT | `/users/me/activity/read` | Lectura idempotente de actividad |
+| PUT/DELETE | `/cases/:id/follow` | Seguir sin asumir responsabilidad ni sumar `comingCount` |
+| POST | `/cases/:id/conversation/attachments` | Foto privada para el asistente |
 | POST | `/cases/:id/stories` | Historia pública sin cerrar el caso |
 | POST | `/cases/:id/vet-visit` | Registrar atención veterinaria |
 | GET/POST | `/cases/:id/comments` · `/reactions` | Comunidad real en vez de mocks |
 | GET | `/stories?cursor=` | Feed público de historias |
-| POST | `/users/push-token` | Registro de Expo Push Token |
+| POST | `/devices/push-tokens` | Registro de Expo Push Token |
 
 ### 5.4 `capabilities` — qué puede hacer *este* usuario en *este* caso
 
@@ -540,24 +554,28 @@ Así el cliente deja de reimplementar las reglas de autorización con comparacio
 
 ## 6. Socket.IO
 
-### 6.1 Se conservan
+### 6.1 Intenciones que se conservan
 
-`case:join` · `case:leave` · `zone:subscribe` · `ai:chat` · `ai:rescueStart` · `case:viewersCount` · `case:newComing` · `case:cancelComing` · `case:statusChanged` · `case:rescued` · `zone:newCase` · `ai:start` · `ai:chunk` · `ai:done` · `ai:error` · `ai:history`
+`case:join` · `case:leave` · `zone:subscribe` · `ai:chat` · `ai:rescueStart` ·
+`case:statusChanged` · `ai:start` · `ai:chunk` · `ai:done` · `ai:error` ·
+`ai:history`. Los nombres heredados restantes se normalizan en §6.2.
 
 ### 6.2 Payloads que cambian
 
 | Evento | Cambio |
 |---|---|
-| `case:newComing` | Agrega `name`, `avatar`, `etaSeconds`, `travelMode`, `comingCount` |
-| `case:statusChanged` | Agrega `seq` para ordenar contra `GET /events?since=` |
-| `ai:done` | `messageId` pasa a **obligatorio**; `cards` se declara en el tipo |
-| `zone:newCase` | El caso viene con el shape completo de `GET /cases/:id` |
+| `case:newComing` / `case:cancelComing` | Se reemplazan por un único `case:comingChanged` autoritativo |
+| `case:statusChanged` | Agrega `seq` para ordenar contra `GET /events?afterSeq=` |
+| `case:viewersCount` | Se reemplaza por `case:viewersChanged { otherViewersCount }`; el destinatario no se resta a sí mismo |
+| `ai:chat` | Agrega `attachmentIds[]` y elimina `history[]`; el servidor arma el contexto |
+| `ai:done` | `messageId` pasa a **obligatorio**; `blocks` y `cards` se declaran en el tipo |
+| `zone:newCase` | Se reemplaza por `zone:caseUpserted` con `CaseSummary` |
 
 ### 6.3 Nuevos
 
 | Evento | Payload | Para qué |
 |---|---|---|
-| `case:comingChanged` | `{ caseId, comingCount, rescuers[] }` | Contador que **sí puede bajar a 0** |
+| `case:comingChanged` | `{ caseId, seq, version, comingCount, participants[] }` | Contador que **sí puede bajar a 0** |
 | `case:storyPublished` | `{ caseId, storyId }` | Historia pública; no implica cierre |
 | `case:mediaAdded` | `{ caseId, media }` | Foto de evolución sin refetch |
 | `case:updateAdded` | `{ caseId, update, seq, version }` | Progreso sin refetch |
@@ -565,11 +583,17 @@ Así el cliente deja de reimplementar las reglas de autorización con comparacio
 | `case:coordinationMessage` | `{ caseId, message }` | Mensaje privado deduplicable |
 | `case:custodyChanged` | `{ caseId, currentCustody, seq, version }` | Responsable actual |
 | `case:closed` | `{ caseId, closureReason, seq, version }` | Coordinación pasa a lectura |
-| `zone:caseUpdated` | `{ case }` | El pin cambia de estado sin recargar el mapa |
+| `user:activityAdded` | `{ activity, unreadCount }` | Actividad fuera de la pantalla del caso |
+| `user:caseInboxChanged` | `{ caseId, attention, nextAction, unreadCoordinationCount }` | Actualiza `Mis casos` sin simular presencia |
+| `zone:caseUpserted` | `{ case: CaseSummary }` | Crea o actualiza el pin sin recargar el mapa |
 | `ai:planUpdated` | `{ caseId, plan }` | La IA ajusta el plan durante la conversación |
 | `auth:reauthRequired` | `{ reason }` | El token del handshake expiró — hoy el realtime muere en silencio |
 
 `auth:reauthRequired` va acompañado de un `auth:refresh { token }` en sentido cliente → servidor, para reautenticar sin tumbar la conexión.
+
+Los eventos `user:*` usan un room privado creado desde el JWT. El cliente no
+hace `case:join` global de todos sus casos: `case:join` significa que el detalle
+está visible y por eso participa en presencia.
 
 ⚠️ **`caseId` debe ser `number` en todos los eventos.** El cliente compara con `===` contra un `Number(id)`; un `"42"` string nunca matchea y la UI no se entera de nada.
 
@@ -585,6 +609,7 @@ Así el cliente deja de reimplementar las reglas de autorización con comparacio
 | `ago: "2 h"` | `createdAt` ISO | cliente |
 | `eta: "4 min"` | `etaSeconds: 240` | cliente, con cuenta regresiva |
 | `distance: ""` | `distanceM: 800` | cliente |
+| coordenada nearby mezclada con el detalle | `mapLocation` y `location` separadas | reducer por campo |
 | `day: 3` | `careAnchorAt` + `createdAt` de la foto | cliente |
 | `big` / `wide` | `widthPx` / `heightPx` | cliente |
 | `open: true` (vet card) | `hours` + `timezone` | servidor, pero recalculable |

@@ -10,16 +10,12 @@ export function mergeRescueCase(incoming: RescueCase, existing?: RescueCase): Re
 
 	return {
 		...incoming,
-		timeline:
-			incoming.timeline.length > 0 ? incoming.timeline : existing.timeline,
-		coming:
-			incoming.coming.length > 0 ? incoming.coming : existing.coming,
-		comingCount:
-			incoming.coming.length > 0 ? incoming.comingCount : existing.comingCount,
+		timeline:    incoming.timeline ?? existing.timeline,
+		coming:      incoming.coming ?? existing.coming,
+		comingCount: incoming.coming ? incoming.coming.length : existing.comingCount,
 		description: incoming.description || existing.description,
 		reporterId:  incoming.reporterId ?? existing.reporterId,
 		photo:       incoming.photo || existing.photo,
-		viewers:
-			incoming.viewers > 0 ? incoming.viewers : existing.viewers,
+		viewers:     incoming.viewers ?? existing.viewers,
 	};
 }

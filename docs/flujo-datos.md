@@ -4,7 +4,7 @@
 > **Última actualización contra el código:** 2026-07-29
 > **Qué es:** el recorrido completo del flujo principal —reportar → ir → rescatar → documentar → cerrar el ciclo— con la estructura de datos exacta que cambia en cada paso, el defecto concreto donde el flujo se rompe y los caminos de producto que todavía no están conectados.
 > **Cómo se hizo:** leyendo el código, no las specs. Cada afirmación sobre el comportamiento actual lleva `archivo:línea`; el recorrido objetivo enlaza el contrato v2 normativo.
-> **Documentos hermanos:** [`backend-contract.md`](backend-contract.md) (contrato heredado observado) · [`backend-contract-v2.md`](backend-contract-v2.md) (contrato ideal normativo) · [`backend-architecture.md`](backend-architecture.md) (modelo de datos objetivo).
+> **Documentos hermanos:** [`backend-contract.md`](backend-contract.md) (contrato heredado observado) · [`backend-contract-v2.md`](backend-contract-v2.md) (contrato ideal normativo) · [`backend-architecture.md`](backend-architecture.md) (modelo de datos objetivo) · [`hallazgos-campo-rescate.md`](hallazgos-campo-rescate.md) (sesión de campo del 30 de julio, nueve hallazgos con causa raíz) · [`tareas-vivencia-rescate.md`](tareas-vivencia-rescate.md) (esas correcciones como tasks).
 
 ## Cómo leer cada ficha
 
@@ -43,6 +43,19 @@ de comportamiento en un dispositivo con backend real todavía están pendientes.
 **Leyenda:** “corregido estáticamente” significa que el código y los tipos están
 alineados; no significa que el escenario haya sido probado todavía contra un
 backend accesible desde Android o iOS.
+
+**Actualización del 30 de julio.** Una sesión con dos usuarios en un dispositivo
+Android y backend real confirmó en vivo el hallazgo “completar el plan no marca
+el caso como rescatado”: el caso quedó en `en_rescate`, la línea de tiempo se
+detuvo en “Llegó al lugar” y la tarjeta siguió anunciando un rescatista en
+camino. La misma sesión agregó ocho hallazgos que este documento no cubría
+—título derivado de la descripción, ausencia de bandeja y de avisos, falta de rol
+espectador, seis defectos visuales, chat con el andamiaje del prompt visible,
+dirección que se desfasa y ausencia de recordatorio de rescate en curso—,
+documentados en [`hallazgos-campo-rescate.md`](hallazgos-campo-rescate.md) y
+convertidos en tasks en [`tareas-vivencia-rescate.md`](tareas-vivencia-rescate.md).
+Los cuatro hallazgos estructurales de esa sesión son la contraparte ejecutable de
+la sección K de este documento.
 
 ## Mapa del recorrido
 
@@ -945,6 +958,7 @@ string en JavaScript; el valor de dominio continúa siendo un entero.
 ```ts
 type CaseDetailFields = Pick<
   CaseDetail,
+  | 'location'
   | 'description'
   | 'participants'
   | 'recentEvents'
@@ -954,7 +968,13 @@ type CaseDetailFields = Pick<
   | 'fosteredAt'
   | 'adoptedAt'
   | 'closedAt'
+  | 'closureReason'
+  | 'closedBy'
   | 'storyId'
+  | 'lastActivityAt'
+  | 'currentCustody'
+  | 'openTaskCount'
+  | 'myContext'
   | 'capabilities'
 >;
 
@@ -989,6 +1009,11 @@ interface ConversationStateV2 {
       requestId: string;
       status: 'sending' | 'failed';
     }>;
+    attachmentsById: Record<string, ConversationAttachment>;
+    attachmentUploadsByClientId: Record<string, {
+      localUri: string;
+      status: 'uploading' | 'failed';
+    }>;
     historyCursor: string | null;
   }>;
 }
@@ -1005,7 +1030,7 @@ interface MediaStateV2 {
 
 interface LiveStateV2 {
   presenceByCaseId: Record<number, {
-    viewersCount: number;
+    otherViewersCount: number;
     observedAt: string;
     connected: boolean;
   }>;
@@ -1068,7 +1093,8 @@ Reglas de merge:
   `participants: []`, `recentEvents: []` y `mediaPreview: []`.
 - `capabilities` se reemplaza con cada detalle porque depende del usuario
   actual; nunca se conserva después de logout.
-- Presencia y `viewersCount` caducan al desconectar. No participan en `seq`.
+- Presencia y `otherViewersCount` caducan al desconectar. No participan en
+  `seq` y excluyen al destinatario desde el backend.
 - Campaña, plan, conversación y media tienen stores propios; no se incrustan
   como campos improvisados de `CaseSummary`.
 
@@ -1102,7 +1128,7 @@ debe observar la siguiente pantalla.
 | ID | Pantalla / acción | Estado anterior | Cambio del servidor | Confirmación | Cambio local correcto |
 |---|---|---|---|---|---|
 | A20 | Detalle / abrir o refrescar | quizá solo hay resumen | ninguno | `CaseDetail` + `ETag` | reemplazar resumen y detalle si no son más antiguos; fijar `detailVersion` |
-| A21 | Detalle / entrar o salir | socket conectado | presencia efímera en room `case:{id}` | ack + `case:viewersCount` | actualizar solo `LiveStateV2`; al salir o desconectar marcar no conectado |
+| A21 | Detalle / entrar o salir | socket conectado | presencia efímera en room `case:{id}` | ack + `case:viewersChanged { otherViewersCount }` | actualizar solo `LiveStateV2`; al salir o desconectar marcar no conectado |
 | A22 | Detalle / “Yo lo rescato” | sin participante activo | upsert participante `en_camino`; puede derivar caso a `en_camino`; crea eventos una vez | snapshot, evento y `changed` | aplicar snapshot; reemplazar participantes aunque estén vacíos en otra respuesta; registrar `seq` |
 | A23 | Detalle / cancelar ida | participante activo | marca `cancelado`; puede devolver el caso a `avistado` | snapshot + `cancelo_camino` | aceptar `comingCount = 0`; no conservar el CTA optimista |
 | A24 | Rescate / “Llegué” | en camino o sin participante | crea o actualiza participante a `en_sitio`; deriva a `en_rescate` | snapshot + eventos ordenados | reemplazar caso y participantes; abrir modo activo solo tras confirmación |
@@ -1446,7 +1472,8 @@ interface MyCaseCard {
   currentCustodian: UserSummary | OrganizationSummary | null;
   lastActivityAt: string;
   lastUpdateAt: string | null;
-  muted: boolean;
+  notificationMode: 'inmediata' | 'resumen_diario' | 'silenciada';
+  archivedAt: string | null;
 }
 ```
 
@@ -1704,3 +1731,147 @@ El MVP longitudinal se considera usable al terminar L2. No hace falta construir
 donaciones, adopciones complejas o veterinarias aliadas para validar que una
 persona pueda rescatar hoy, coordinar mañana y atender varios casos durante la
 semana.
+
+## L · Hallazgos de campo aplicados al refactor
+
+El PDF [`hallazgos-lolo.pdf`](hallazgos-lolo.pdf) y su fuente
+[`hallazgos-campo-rescate.md`](hallazgos-campo-rescate.md) agregan evidencia de
+interacción a la traza técnica. No cambian la conclusión de K; precisan qué
+debe corregirse primero para que el nuevo modelo se sienta coherente.
+
+### L.1 Matriz hallazgo → causa → decisión
+
+| Hallazgo | Causa de fondo | Decisión del refactor |
+|---|---|---|
+| H1 · título recortado | el cliente convierte descripción en identidad | IA devuelve `title` validado o `null`; fallback local por especie, tag y referencia; la edición del usuario gana |
+| H2 · no hay “Mis casos” ni alertas | mapa usado como única bandeja | navegación `Mapa · Mis casos · Actividad · Perfil`; proyecciones personales independientes de la ubicación |
+| H3 · rescates vivos invisibles | estado visual derivado de `comingCount` | hoja de casos `en_camino,en_rescate`; seguir es distinto de rescatar y no suma al contador |
+| H4 · copy y contadores falsos | datos formateados o mergeados con heurísticas | valores crudos, cero como dato válido, ETA opcional y `otherViewersCount` calculado por el servidor |
+| H5 · chat roto y sin fotos | se pinta texto libre y el cliente manda historial | `blocks[]`, cards explícitas, adjuntos privados y contexto armado por backend |
+| H6 · la calle “baila” | cada tick geocodifica y compite con respuestas tardías | ubicación del caso canónica; la ubicación del observador solo actualiza distancia |
+| H7 · no hay avisos ni grupo | listeners atados a la pantalla y chats mezclados | room privado del usuario para actividad; coordinación del equipo separada de Lolo |
+| H8 · se olvida el rescate activo | compromiso guardado en `useState` local | barra global derivada de `Mis casos`; servidor como autoridad al reabrir |
+| H9 · completar no muta el caso | el último paso solo cambia Redux | `POST /rescue` o transición atómica del último paso; éxito solo con snapshot canónico |
+
+### L.2 Recorrido agradable durante la emergencia
+
+```text
+Mapa
+  ├─ tocar “N en rescate” → hoja de casos vivos
+  └─ abrir caso
+       ├─ Seguir el caso          → observación y actividad pública
+       ├─ Yo voy                 → participante en camino
+       └─ Hablar con Lolo        → asistente privado
+
+Yo voy
+  → aparece ActiveRescueBar en toda la navegación
+  → llegar confirma en_rescate
+  → plan + grupo del caso + Lolo son accesos distintos
+  → completar confirma rescatado
+  → vuelve al workspace; “Contar cómo sigue” es opcional
+```
+
+El indicador de casos vivos depende de `status`, no de cuántas personas están
+en camino. Un caso puede estar `en_rescate` con `comingCount = 0` si quien
+estaba en camino ya llegó. Seguir usa `PUT /cases/:id/follow`; no concede el
+plan ni la conversación privada del equipo.
+
+`ActiveRescueBar` muestra únicamente compromisos inmediatos del usuario en
+`en_camino` o `en_rescate`. Los casos ya `rescatado`, en cuidados o seguimiento
+viven en `Mis casos`; mantenerlos eternamente en la barra convertiría una señal
+urgente en otra bandeja.
+
+### L.3 Presencia, actividad y notificaciones no son lo mismo
+
+| Señal | Alcance | Persistencia | Ejemplo |
+|---|---|---:|---|
+| Presencia | detalle visible ahora | no | “2 personas están viendo” |
+| Actividad | bandeja personal | sí | “Valeria te mencionó” |
+| Banner in-app | aviso breve mientras usa la app | no | “Alguien llegó al caso” |
+| Push | fuera de la app | entrega, no dominio | tarea crítica o cambio de custodia |
+
+`case:join` solo se emite al abrir el detalle. Para recibir avisos de varios
+casos, el socket autentica al usuario en un room privado y entrega
+`user:activityAdded` y `user:caseInboxChanged`. Un `case:join` global sería
+incorrecto: sumaría espectadores que no están mirando y abriría rooms
+innecesarios.
+
+El backend personaliza `otherViewersCount` excluyendo todas las conexiones del
+destinatario. La resta `count - 1` en el frontend no es un contrato válido:
+falla con dos dispositivos, dos ventanas o antes del ack de entrada.
+
+### L.4 Dirección y ubicación: dos entidades, no un solo string
+
+Durante el reporte existen:
+
+1. coordenadas capturadas y su precisión;
+2. una dirección propuesta por geocodificación;
+3. una dirección canónica confirmada al publicar;
+4. `mapLocation`, proyección exacta o aproximada para descubrimiento;
+5. la ubicación móvil del observador, usada para `distanceM`.
+
+Solo 1–4 pertenecen al caso. El watcher puede actualizar 5 cada pocos metros,
+pero no debe volver a nombrar la calle del animal. Las respuestas tardías se
+descartan por request o timestamp. Nearby puede difuminar un pin por privacidad,
+pero `mapLocation` nunca pisa `location` del detalle autorizado.
+
+### L.5 Chat con Lolo como interfaz estructurada
+
+La salida final persistida contiene:
+
+```ts
+interface AssistantMessage {
+  id: string;
+  content: string; // fallback textual y accesibilidad
+  blocks: Array<
+    | { type: 'paragraph'; text: string }
+    | { type: 'list'; items: string[] }
+    | { type: 'callout'; tone: 'info' | 'warning'; text: string }
+  >;
+  attachments: ConversationAttachment[];
+  cards: AssistantCard[] | null;
+}
+```
+
+El streaming puede mostrar texto provisional; `ai:done` reemplaza ese borrador
+por el mensaje canónico con `messageId`, `blocks` y cards. El cliente nunca
+persiste la respuesta por segunda vez, no manda `history[]` y no muestra una
+referencia a veterinarias cuando `cards` está vacío.
+
+Las fotos del chat pertenecen a la conversación privada y se suben antes de
+enviar el mensaje. No se convierten en evolución pública ni evidencia del caso
+sin una acción explícita del usuario.
+
+### L.6 Correcciones locales y dependencias de backend
+
+| Puede resolverse en el cliente actual | Exige contrato/backend v2 |
+|---|---|
+| “ahora mismo” como frase completa | `otherViewersCount` personalizado |
+| permitir que arreglos vacíos bajen contadores a cero | follow/unfollow idempotente |
+| ocultar “llega en” cuando no hay ETA | `Mis casos` y feed de actividad |
+| confirmación visual de publicación sin señal roja | room privado `user:*` y push |
+| descartar geocodificación local fuera de orden | dirección canónica con fuente y precisión |
+| mostrar error y reintento en lugar de navegar en falso | transición `/rescue` canónica |
+| bienvenida de chat anclada arriba | `blocks[]`, cards y adjuntos privados |
+| fallback de título sin cortar palabras | `title` del análisis |
+
+No se incorpora MMKV solo para recordar la barra. Al arrancar, la autoridad es
+`GET /users/me/cases`; mientras responde puede reutilizarse el almacenamiento
+persistente existente como caché degradada, nunca como verdad independiente.
+
+### L.7 Prioridad revisada
+
+| Orden | Entrega | Criterio observable |
+|---:|---|---|
+| 1 | continuidad y honestidad | completar el plan deja el backend en `rescatado`; un error no muestra éxito |
+| 2 | correcciones de verdad visual | tiempos legibles, contadores en cero, ETA condicional, dirección estable |
+| 3 | rescate recuperable | barra global y cancelación; reiniciar la app conserva el compromiso |
+| 4 | bandeja multi-caso | `Mis casos` y Actividad funcionan lejos del mapa |
+| 5 | coordinación | grupo operativo, seguimiento sin responsabilidad y avisos fuera del detalle |
+| 6 | conversación útil | respuesta estructurada, cards reales y fotos privadas |
+| 7 | ciclo longitudinal | avances, tareas, custodia, cierre y reapertura honestos |
+
+El gate del refactor no es “todas las pantallas existen”. Es demostrar en dos
+cuentas y dos casos que cada intención produce una sola mutación, que el estado
+puede reconstruirse por id después de reiniciar y que ninguna pantalla presenta
+como completada una operación que el servidor no confirmó.

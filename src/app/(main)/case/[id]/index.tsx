@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import Reanimated, {
 	useAnimatedStyle,
@@ -26,6 +26,7 @@ import { Icon, type IconName } from '@/components/ui/Icon';
 import { Pill } from '@/components/ui/Pill';
 import { useCaseDetail } from '@/features/case/useCaseDetail';
 import { useLocation } from '@/hooks/useLocation';
+import { formatDistance, haversineMeters } from '@/utils/geo';
 import { socketClient } from '@/realtime/socketClient';
 import { api } from '@/services/api';
 import { useAppSelector } from '@/store/hooks';
@@ -131,7 +132,16 @@ export default function CaseDetailScreen() {
 	const insets = useSafeAreaInsets();
 	const userData = useAppSelector((s) => s.auth.userData);
 	const { caseItem, loading, error, refresh } = useCaseDetail(id);
-	const { coords: userCoords } = useLocation();
+	const { coords: userCoords, accuracy: userAccuracy } = useLocation();
+
+	// Distancia calculada localmente; la dirección siempre viene del servidor.
+	const liveDistance = useMemo(() => {
+		if (!caseItem) return null;
+		return formatDistance(
+			haversineMeters(userCoords, { latitude: caseItem.latitude, longitude: caseItem.longitude }),
+		);
+	}, [userCoords, caseItem]);
+	const approxLocation = userAccuracy != null && userAccuracy > 50;
 	const isAlreadyGoing = Boolean(
 		userData?.id &&
 		caseItem?.coming?.some((c) => String(c.userId) === String(userData.id)),
@@ -341,8 +351,9 @@ export default function CaseDetailScreen() {
 				</View>
 					<Text style={styles.addressText}>
 						{caseItem.location}
-						{caseItem.distance ? ` · a ${caseItem.distance}` : ''}
-						{caseItem.ago ? ` · hace ${caseItem.ago}` : ''}
+						{liveDistance ? ` · a ${liveDistance}` : ''}
+						{caseItem.ago ? ` · ${caseItem.ago}` : ''}
+						{approxLocation ? ' · ubicación aproximada' : ''}
 					</Text>
 				</View>
 
@@ -393,8 +404,8 @@ export default function CaseDetailScreen() {
 									<Text style={styles.comingName}>{person.name}</Text>
 									{/* G6 — ETA graceful cuando viene vacío */}
 									<Text style={styles.comingEta}>
-										{person.mode || 'a pie'} · llega en
-										{person.eta ? <Text style={styles.comingEtaBold}> {person.eta}</Text> : ''}
+										{person.mode || 'a pie'}
+										{person.eta ? <Text style={styles.comingEtaBold}>{` · llega en ${person.eta}`}</Text> : null}
 									</Text>
 								</View>
 								{/* G6 — Chat btn oscuro siempre activo */}

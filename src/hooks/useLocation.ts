@@ -1,11 +1,16 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { haversineMeters } from '@/utils/geo';
+
+const ADDRESS_REFRESH_DISTANCE_M = 75;
+
 interface LocationState {
 	coords: {
 		latitude: number;
 		longitude: number;
 	} | null;
+	accuracy: number | null;
 	address: string;
 	permissionGranted: boolean;
 	loading: boolean;
@@ -20,12 +25,15 @@ export const BARRANQUILLA_DEFAULT = {
 export function useLocation() {
 	const [state, setState] = useState<LocationState>({
 		coords:           null,
+		accuracy:         null,
 		address:          'Barranquilla, Colombia',
 		permissionGranted: false,
 		loading:          true,
 	});
 
-	const watchRef = useRef<Location.LocationSubscription | null>(null);
+	const watchRef        = useRef<Location.LocationSubscription | null>(null);
+	const geocodeReqRef    = useRef(0);
+	const lastResolvedAtRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
 	const reverseGeocode = useCallback(async (lat: number, lng: number) => {
 		try {
@@ -40,6 +48,16 @@ export function useLocation() {
 		}
 		return null;
 	}, []);
+
+	// Resuelve address descartando respuestas fuera de orden (una petición lenta
+	// no debe pisar a una más nueva).
+	const resolveAddress = useCallback(async (lat: number, lng: number) => {
+		const reqId = ++geocodeReqRef.current;
+		lastResolvedAtRef.current = { latitude: lat, longitude: lng };
+		const addr = await reverseGeocode(lat, lng);
+		if (reqId !== geocodeReqRef.current || !addr) return;
+		setState(s => ({ ...s, address: addr }));
+	}, [reverseGeocode]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -60,27 +78,34 @@ export function useLocation() {
 				const initial = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
 				if (cancelled) return;
 
-				const addr = await reverseGeocode(initial.coords.latitude, initial.coords.longitude);
-				if (cancelled) return;
-
 				setState(s => ({
 					...s,
-					coords:  { latitude: initial.coords.latitude, longitude: initial.coords.longitude },
-					address: addr ?? s.address,
-					loading: false,
+					coords:   { latitude: initial.coords.latitude, longitude: initial.coords.longitude },
+					accuracy: initial.coords.accuracy ?? null,
+					loading:  false,
 				}));
+				await resolveAddress(initial.coords.latitude, initial.coords.longitude);
+				if (cancelled) return;
 
-				// Watch continuo — actualiza cada ~5 m
+				// Watch continuo — coords se actualizan cada ~5 m; address solo se
+				// re-resuelve cuando el desplazamiento acumulado supera el umbral.
 				watchRef.current = await Location.watchPositionAsync(
 					{ accuracy: Location.Accuracy.Balanced, distanceInterval: 5 },
-					async (loc) => {
+					(loc) => {
 						if (cancelled) return;
 						setState(s => ({
 							...s,
-							coords: { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
+							coords:   { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
+							accuracy: loc.coords.accuracy ?? null,
 						}));
-						const a = await reverseGeocode(loc.coords.latitude, loc.coords.longitude);
-						if (!cancelled && a) setState(s => ({ ...s, address: a }));
+
+						const last = lastResolvedAtRef.current;
+						const moved = last
+							? haversineMeters(last, { latitude: loc.coords.latitude, longitude: loc.coords.longitude })
+							: Infinity;
+						if (moved >= ADDRESS_REFRESH_DISTANCE_M) {
+							resolveAddress(loc.coords.latitude, loc.coords.longitude);
+						}
 					},
 				);
 			} catch {
@@ -94,10 +119,11 @@ export function useLocation() {
 			cancelled = true;
 			watchRef.current?.remove();
 		};
-	}, [reverseGeocode]);
+	}, [resolveAddress]);
 
 	return {
 		coords:            state.coords ?? BARRANQUILLA_DEFAULT,
+		accuracy:          state.accuracy,
 		address:           state.address,
 		permissionGranted: state.permissionGranted,
 		loading:           state.loading,

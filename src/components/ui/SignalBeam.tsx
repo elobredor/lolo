@@ -17,7 +17,7 @@ interface SignalBeamProps {
 }
 
 /**
- * Bat-signal beam — rises from the bottom CTA on publish.
+ * Confirmation beam — rises from the bottom CTA on publish success.
  */
 export function SignalBeam({ active }: SignalBeamProps) {
 	const progress = useSharedValue(0);
@@ -27,7 +27,7 @@ export function SignalBeam({ active }: SignalBeamProps) {
 		if (active) {
 			opacity.value  = withTiming(1, { duration: 120 });
 			progress.value = withTiming(1, {
-				duration: 750,
+				duration: 400,
 				easing:   Easing.out(Easing.cubic),
 			});
 		} else {
@@ -37,9 +37,8 @@ export function SignalBeam({ active }: SignalBeamProps) {
 	}, [active, opacity, progress]);
 
 	const beamStyle = useAnimatedStyle(() => ({
-		height:    progress.value * SCREEN_H * 0.85,
-		opacity:   opacity.value * 0.55,
-		transform: [{ scaleX: 0.4 + progress.value * 0.6 }],
+		height:  progress.value * SCREEN_H * 0.85,
+		opacity: opacity.value * 0.35,
 	}));
 
 	if (!active) return null;
@@ -48,9 +47,9 @@ export function SignalBeam({ active }: SignalBeamProps) {
 		<Animated.View style={[styles.wrap, beamStyle]} pointerEvents="none">
 			<LinearGradient
 				colors={[
-					`${tokens.color.danger}00`,
-					`${tokens.color.danger}88`,
-					tokens.color.danger,
+					`${tokens.color.primary}00`,
+					`${tokens.color.primary}88`,
+					tokens.color.accent,
 				]}
 				locations={[0, 0.55, 1]}
 				style={styles.gradient}
@@ -61,14 +60,12 @@ export function SignalBeam({ active }: SignalBeamProps) {
 
 const styles = StyleSheet.create({
 	wrap: {
-		position:        'absolute',
-		bottom:          70,
-		left:            '50%',
-		marginLeft:      -60,
-		width:           120,
-		borderRadius:    60,
-		overflow:        'hidden',
-		zIndex:          50,
+		position:     'absolute',
+		bottom:       70,
+		left:         0,
+		right:        0,
+		overflow:     'hidden',
+		zIndex:       50,
 	},
 	gradient: {
 		flex: 1,

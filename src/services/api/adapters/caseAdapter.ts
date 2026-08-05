@@ -1,20 +1,11 @@
 import type { BackendCase, BackendTimelineEvent } from '@/types/backendCase';
 import type { CaseStatus, CaseTimelineEvent, CaseUrgency, RescueCase } from '@/types/case';
+import { formatAgo } from '@/utils/formatAgo';
 
 const VALID_STATUSES: CaseStatus[] = [
 	'avistado', 'en_camino', 'en_rescate', 'rescatado', 'hogar_temporal', 'adoptado',
 ];
 const VALID_URGENCIES: CaseUrgency[] = ['critico', 'urgente', 'observacion'];
-
-function relativeTime(iso: string): string {
-	const diff = Date.now() - new Date(iso).getTime();
-	const m = Math.floor(diff / 60_000);
-	if (m < 1)  return 'ahora';
-	if (m < 60) return `${m} min`;
-	const h = Math.floor(m / 60);
-	if (h < 24) return `${h} h`;
-	return `${Math.floor(h / 24)} d`;
-}
 
 /**
  * Mapa de eventType del backend → icon del frontend.
@@ -55,7 +46,7 @@ function adaptTimelineEvent(ev: BackendTimelineEvent): CaseTimelineEvent {
 		'report'; // fallback seguro
 
 	return {
-		t:      relativeTime(ev.createdAt),
+		t:      formatAgo(ev.createdAt),
 		who:    ev.who?.name ?? 'Alguien',
 		action: ev.action ?? ev.description ?? '',
 		icon,
@@ -96,7 +87,7 @@ export function adaptBackendCase(raw: BackendCase): RescueCase {
 		photo,
 		location:       raw.address ?? '',
 		distance:       '',
-		ago:            relativeTime(raw.createdAt),
+		ago:            formatAgo(raw.createdAt),
 		reporter:       `Usuario #${raw.reporterId}`,
 		reporterAvatar: '',
 		reporterId:     String(raw.reporterId),

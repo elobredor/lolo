@@ -1,8 +1,8 @@
 # Contrato backend ideal v2
 
 > **Estado:** propuesta normativa lista para implementación
-> **Versión:** 2.1.0
-> **Fecha:** 2026-07-29
+> **Versión:** 2.2.0
+> **Fecha:** 2026-07-30
 > **Base REST:** `/api/v2`
 > **Tiempo real:** Socket.IO sobre el mismo origen, URL configurada de forma explícita
 > **Idioma:** nombres técnicos estables y mensajes visibles en español neutro latinoamericano
@@ -320,11 +320,37 @@ al enum de estados. `closureReason` explica por qué terminó la coordinación:
   "lat": 10.9447,
   "lng": -74.7713,
   "address": "Carrera 46 #53-15, Barranquilla",
-  "geohash": "d2g66"
+  "geohash": "d2g66",
+  "accuracyM": 18,
+  "addressSource": "device"
 }
 ```
 
-`address` puede ser `null`; `lat`, `lng` y `geohash` no.
+`address` y `accuracyM` pueden ser `null`; `lat`, `lng`, `geohash` y
+`addressSource` no. `addressSource` es `device`, `reverse_geocoded` o `user`.
+La ubicación del detalle es canónica:
+una respuesta de geocodificación tardía o una proyección difuminada de
+`/nearby` nunca la sobrescribe. La app puede actualizar la distancia del
+observador continuamente, pero solo propone otra calle cuando el usuario edita
+la ubicación o se supera un umbral explícito de movimiento y precisión.
+
+#### 3.3.1 `CaseMapLocation`
+
+Es una proyección apta para mapa y puede estar difuminada por privacidad:
+
+```json
+{
+  "lat": 10.9441,
+  "lng": -74.7707,
+  "geohash": "d2g66",
+  "areaLabel": "El Prado, Barranquilla",
+  "precision": "aproximada"
+}
+```
+
+`precision` es `exacta` o `aproximada`. No incluye `address`,
+`addressSource` ni `accuracyM`. Se almacena en el cliente como `mapLocation` y
+nunca se mezcla sobre `CaseDetail.location`.
 
 ### 3.4 `Media`
 
@@ -431,11 +457,12 @@ Es el shape de `/cases/nearby` y de eventos de zona:
   "urgency": "critico",
   "species": "perro",
   "tags": ["herido", "asustado"],
-  "location": {
-    "lat": 10.9447,
-    "lng": -74.7713,
-    "address": "Carrera 46 #53-15, Barranquilla",
-    "geohash": "d2g66"
+  "mapLocation": {
+    "lat": 10.9441,
+    "lng": -74.7707,
+    "geohash": "d2g66",
+    "areaLabel": "El Prado, Barranquilla",
+    "precision": "aproximada"
   },
   "cover": {
     "id": "9a75f06a-fd48-456b-85db-1969c46e76f7",
@@ -451,7 +478,6 @@ Es el shape de `/cases/nearby` y de eventos de zona:
   },
   "distanceM": 810,
   "comingCount": 1,
-  "viewersCount": 0,
   "createdAt": "2026-07-29T14:00:00.000Z",
   "updatedAt": "2026-07-29T14:03:00.000Z",
   "lastEventSeq": 2
@@ -467,6 +493,14 @@ Extiende `CaseSummary` y agrega:
 
 ```json
 {
+  "location": {
+    "lat": 10.9447,
+    "lng": -74.7713,
+    "address": "Carrera 46 #53-15, Barranquilla",
+    "geohash": "d2g66",
+    "accuracyM": 18,
+    "addressSource": "reverse_geocoded"
+  },
   "description": "Cojea de la pata trasera.",
   "participants": [],
   "recentEvents": [],
@@ -482,6 +516,10 @@ Extiende `CaseSummary` y agrega:
   "lastActivityAt": "2026-07-29T14:10:00.000Z",
   "currentCustody": null,
   "openTaskCount": 0,
+  "presence": {
+    "otherViewersCount": 0,
+    "observedAt": "2026-07-29T14:10:00.000Z"
+  },
   "myContext": {
     "participantId": null,
     "roles": [],
@@ -503,11 +541,16 @@ Extiende `CaseSummary` y agrega:
 Reglas:
 
 - `participants` es autoritativo y puede ser `[]`.
+- `location` es canónica y autorizada; `mapLocation` es solo una proyección.
+  Un reducer jamás copia una sobre la otra.
 - `recentEvents` contiene hasta 50 eventos públicos, ordenados por `seq`
   ascendente.
 - `mediaPreview` contiene hasta seis elementos listos.
 - `currentCustody`, tareas y actividad reciente son proyecciones del servidor;
   el cliente no las deduce de la última foto.
+- `presence.otherViewersCount` excluye las conexiones del destinatario. Es
+  efímero, puede bajar a cero y no participa en `version` ni en `seq`; el
+  cliente nunca resta uno por su cuenta.
 - `myContext` depende del usuario del token y nunca se comparte entre sesiones.
 - `closedAt` termina la coordinación operativa, no elimina el workspace ni su
   historial.
@@ -524,6 +567,8 @@ type CaseCapability =
   | 'chat'
   | 'coming'
   | 'cancel_coming'
+  | 'follow'
+  | 'unfollow'
   | 'arrive'
   | 'rescue'
   | 'coordinate'
@@ -660,6 +705,8 @@ Validaciones:
 - orden por urgencia, luego distancia y fecha.
 
 Respuesta: colección de `CaseSummary`.
+La hoja “casos en rescate” reutiliza este endpoint con
+`status=en_camino,en_rescate`; no existe una segunda fuente `/cases/live`.
 
 ### 5.2 `GET /cases/:id`
 
@@ -686,6 +733,8 @@ Requiere capacidad `edit_case` e `If-Match`.
 
 Todos los campos son opcionales, pero debe venir al menos uno. No permite editar
 `status`, `resolution`, participantes ni timestamps.
+Cuando el usuario cambia `location.address`, el servidor fija
+`addressSource = user`; el cliente no puede falsificar esa procedencia.
 
 ### 5.4 `POST /cases`
 
@@ -708,7 +757,9 @@ Todos los campos son opcionales, pero debe venir al menos uno. No permite editar
   "location": {
     "lat": 10.9447,
     "lng": -74.7713,
-    "address": "Carrera 46 #53-15, Barranquilla"
+    "address": "Carrera 46 #53-15, Barranquilla",
+    "accuracyM": 18,
+    "addressSource": "reverse_geocoded"
   },
   "capturedAt": "2026-07-29T14:00:00.000Z"
 }
@@ -719,6 +770,8 @@ Validaciones:
 - título `3..80` caracteres;
 - descripción `0..1000`;
 - máximo 10 tags, cada uno en snake_case y `1..40` caracteres;
+- `location.accuracyM`, si existe, entre `0` y `5000`;
+- `addressSource = user` solo se acepta después de una edición explícita;
 - JPEG, PNG o WebP;
 - máximo 5 MiB después de recibir bytes;
 - dimensiones entre `320×320` y `6000×6000`;
@@ -939,6 +992,85 @@ Cambia solo la experiencia del usuario; no muta el caso:
 Archivar retira la tarjeta de los buckets activos de ese usuario. Silenciar
 conserva menciones críticas y cambios de custodia, salvo una preferencia de
 seguridad administrada por moderación.
+
+### 5.17 Seguir un caso sin asumir el rescate
+
+```text
+PUT    /cases/:id/follow
+DELETE /cases/:id/follow
+```
+
+`PUT` requiere capacidad `follow`; `DELETE`, `unfollow`. Ambas operaciones son
+idempotentes. Seguir crea o reactiva un participante con `role = seguidor` y
+`state = interesado`; dejar de seguir lo cancela. Ninguna operación:
+
+- cambia `CaseStatus`;
+- altera `comingCount`;
+- concede acceso a la coordinación privada;
+- crea presencia en el room del detalle.
+
+La respuesta `200` devuelve `{ case, myContext, changed }`. No crea
+`CaseEvent`: seguir es una relación personal, no un hecho de la historia del
+animal. El caso aparece o desaparece del bucket `siguiendo` de
+`GET /users/me/cases`.
+
+### 5.18 `GET /users/me/activity`
+
+Es una proyección personal de hechos relevantes, no una copia completa de
+`case_events` ni de la auditoría operativa.
+
+```text
+GET /users/me/activity?unreadOnly=false&cursor=<opaco>&limit=50
+```
+
+```json
+{
+  "data": [
+    {
+      "id": "4d61b76a-4874-46e2-9769-4dc3d55ba97f",
+      "case": {},
+      "type": "coordination_mention",
+      "actor": {
+        "id": 21,
+        "name": "Valeria",
+        "avatarUrl": null
+      },
+      "text": "Valeria te mencionó en el grupo del caso.",
+      "priority": "alta",
+      "occurredAt": "2026-07-30T15:10:00.000Z",
+      "readAt": null,
+      "route": "/case/42/coordination",
+      "eventSeq": 12
+    }
+  ],
+  "meta": {
+    "nextCursor": null,
+    "hasMore": false,
+    "unreadCount": 1
+  }
+}
+```
+
+Tipos iniciales: `case_status_changed`, `participant_joined`,
+`coordination_mention`, `task_assigned`, `task_due`, `custody_changed`,
+`update_added`, `followed_case_updated`, `case_closed` y `case_reopened`.
+La proyección se deduplica por destinatario y hecho de dominio, nunca incluye la
+propia acción como novedad y respeta la visibilidad del caso.
+
+### 5.19 `PUT /users/me/activity/read`
+
+```json
+{
+  "ids": [
+    "4d61b76a-4874-46e2-9769-4dc3d55ba97f"
+  ]
+}
+```
+
+Acepta hasta 100 ids pertenecientes al usuario y marca lectura de manera
+idempotente. Responde con `readIds` y `unreadCount` canónico. Leer actividad no
+marca como leídos los mensajes de coordinación; ese cursor se controla con
+`PUT /cases/:id/coordination/read`.
 
 ---
 
@@ -1397,6 +1529,13 @@ GET /cases/42/conversation?cursor=<opaco>&limit=50
         "clientMessageId": null,
         "role": "assistant",
         "content": "Estoy aquí para guiarte.",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Estoy aquí para guiarte."
+          }
+        ],
+        "attachments": [],
         "cards": null,
         "createdAt": "2026-07-29T14:10:00.000Z"
       }
@@ -1413,6 +1552,21 @@ GET /cases/42/conversation?cursor=<opaco>&limit=50
 Los mensajes vienen del más antiguo al más reciente. Si no existe conversación,
 devuelve `200` con `messages: []`; v2 no usa un `404` como control de flujo.
 
+`content` es el fallback textual completo para accesibilidad y clientes viejos.
+`blocks` es la representación canónica para pintar la respuesta y admite:
+
+```ts
+type AssistantBlock =
+  | { type: 'paragraph'; text: string }
+  | { type: 'list'; items: string[] }
+  | { type: 'callout'; tone: 'info' | 'warning'; text: string };
+```
+
+El backend valida la estructura antes de persistirla. La UI no analiza texto
+arbitrario ni divide una respuesta buscando encabezados del prompt como
+`1. Saludo`. `cards` sigue siendo un arreglo aparte y una respuesta solo puede
+referirse a una card cuando esa card existe.
+
 ### 8.3 `POST /cases/:id/conversation/messages`
 
 Fallback REST y soporte para reintentos offline. `Idempotency-Key` obligatorio.
@@ -1421,6 +1575,7 @@ Fallback REST y soporte para reintentos offline. `Idempotency-Key` obligatorio.
 {
   "clientMessageId": "1c15e230-e118-4cc4-90ac-10f34d817832",
   "content": "¿Cómo puedo acercarme sin asustarlo?",
+  "attachmentIds": [],
   "generateReply": true
 }
 ```
@@ -1441,6 +1596,36 @@ El servidor persiste el mensaje del usuario una sola vez. El mensaje del
 asistente siempre lo persiste el servidor; el cliente nunca hace POST con
 `role: assistant`.
 
+`content` puede estar vacío solo si existe al menos un `attachmentId`. Los
+adjuntos deben pertenecer a la conversación privada del mismo usuario y caso.
+El cliente no envía `history[]`; el servidor arma el contexto autorizado.
+
+#### 8.3.1 `POST /cases/:id/conversation/attachments`
+
+`multipart/form-data`, archivo singular bajo `attachment`; `Idempotency-Key`
+obligatorio. Acepta JPEG, PNG o WebP, máximo 5 MiB y aplica las mismas reglas de
+moderación y EXIF de §5.4.
+
+Respuesta `201`:
+
+```json
+{
+  "data": {
+    "id": "adf51d47-8e50-42ce-9f18-b410168029c6",
+    "kind": "image",
+    "mimeType": "image/jpeg",
+    "widthPx": 1200,
+    "heightPx": 900,
+    "thumbnailUrl": "https://cdn.lolo.co/private/...",
+    "createdAt": "2026-07-30T15:12:00.000Z"
+  }
+}
+```
+
+Las URLs son privadas, firmadas y renovables al volver a consultar la
+conversación. Un adjunto del asistente privado nunca aparece en media pública,
+coordinación o auditoría de cuerpos.
+
 ### 8.4 `POST /ai/analyze-photo`
 
 `multipart/form-data`, archivo bajo `photo` singular.
@@ -1450,6 +1635,7 @@ asistente siempre lo persiste el servidor; el cliente nunca hace POST con
   "data": {
     "species": "perro",
     "urgency": "critico",
+    "title": "Perro herido en El Prado",
     "description": "Perro mediano con una herida visible en la pata trasera.",
     "tags": ["herido", "asustado"],
     "confidence": {
@@ -1467,6 +1653,14 @@ herido · asustado · flaco · con_collar · perdido
 ```
 
 El frontend traduce slugs a labels; nunca envía labels como valor canónico.
+
+**Regla de `title`.** La sesión de campo del 30 de julio mostró que
+el cliente fabrica el título recortando `description` a 35 caracteres, lo que
+parte palabras y produce un título que no aporta nada
+([`hallazgos-campo-rescate.md` §H1](hallazgos-campo-rescate.md)). El análisis
+debe devolver además `title`: de 3 a 40 caracteres, sin punto final y que no sea
+prefijo literal de `description`. Cuando el modelo no pueda cumplir esas reglas,
+devuelve `title: null` y el cliente aplica una plantilla local.
 
 ### 8.5 Cards estructuradas
 
@@ -1622,7 +1816,7 @@ El cliente considera fallida una orden si no recibe ack en 10 segundos.
 | `case:leave` | `{ caseId }` | sale del room |
 | `zone:subscribe` | `{ center:{lat,lng}, radiusM }` | el servidor calcula geohashes y vecinos |
 | `ai:rescueStart` | `{ caseId, requestId }` | saluda solo si la conversación está vacía |
-| `ai:chat` | `{ caseId, requestId, clientMessageId, content }` | persiste, genera y transmite respuesta |
+| `ai:chat` | `{ caseId, requestId, clientMessageId, content, attachmentIds[] }` | persiste, genera y transmite respuesta; el servidor arma el historial |
 
 `zone:subscribe` reemplaza la lista de geohashes calculada por el dispositivo.
 Así el borde de una celda no pierde casos y el servidor controla la precisión.
@@ -1631,7 +1825,7 @@ Así el borde de una celda no pierde casos y el servidor controla la precisión.
 
 | Evento | Campos obligatorios |
 |---|---|
-| `case:viewersCount` | `caseId`, `count`, `observedAt` |
+| `case:viewersChanged` | `caseId`, `otherViewersCount`, `observedAt` |
 | `case:comingChanged` | `caseId`, `seq`, `version`, `comingCount`, `participants` |
 | `case:statusChanged` | `caseId`, `seq`, `version`, `oldStatus`, `newStatus`, `event` |
 | `case:mediaAdded` | `caseId`, `seq`, `version`, `media`, `event` |
@@ -1642,14 +1836,19 @@ Así el borde de una celda no pierde casos y el servidor controla la precisión.
 | `case:coordinationRead` | `caseId`, `userId`, `lastReadMessageId` |
 | `case:storyPublished` | `caseId`, `seq`, `version`, `storyId`, `event` |
 | `case:closed` | `caseId`, `seq`, `version`, `closureReason`, `event` |
+| `case:reopened` | `caseId`, `seq`, `version`, `event` |
+| `user:activityAdded` | `activity`, `unreadCount` |
+| `user:caseInboxChanged` | `caseId`, `attention`, `nextAction`, `unreadCoordinationCount` |
 | `case:donationChanged` | `caseId`, `campaignId`, `raisedCents`, `donorCount`, `observedAt` |
 | `zone:caseUpserted` | `case: CaseSummary` |
 | `zone:caseRemoved` | `caseId`, `version`, `reason` |
 | `ai:start` | `caseId`, `requestId` |
 | `ai:chunk` | `caseId`, `requestId`, `index`, `delta` |
-| `ai:done` | `caseId`, `requestId`, `messageId`, `reply`, `cards`, `model` |
+| `ai:done` | `caseId`, `requestId`, `messageId`, `reply`, `blocks`, `cards`, `model` |
 | `ai:error` | `caseId`, `requestId`, `code`, `message`, `retryable` |
 | `ai:history` | `caseId`, `messages[]` ascendentes |
+| `ai:planUpdated` | `caseId`, `plan` |
+| `auth:reauthRequired` | `reason` |
 
 Ejemplo:
 
@@ -1677,6 +1876,11 @@ El cliente conserva `lastEventSeq` por caso:
 
 Los contadores de presencia son efímeros, no usan `seq` y deben expirar en el
 cliente cuando el socket se desconecta.
+
+Los eventos `user:*` llegan por un room privado asociado al JWT. No requieren
+hacer `case:join` de todos los casos: esa práctica inflaría la presencia y
+expondría rooms innecesarios. `case:join` queda reservado al detalle que el
+usuario realmente está viendo.
 
 `zone:caseRemoved` elimina el pin de una suscripción activa cuando el caso se
 cierra, se resuelve o deja de cumplir sus filtros. No borra el detalle en caché.
@@ -1757,9 +1961,20 @@ id. Nunca asume que el payload contiene el estado completo.
 - caso cerrado o reabierto;
 - respuesta de IA terminada si la app pasó a segundo plano.
 
-Cada caso permite `inmediata`, `resumen_diario` o `silenciada`. Las menciones,
-las tareas asignadas y los cambios de custodia no se convierten en una
-notificación por cada evento si el usuario eligió resumen; el job los agrupa.
+Cada caso permite `inmediata`, `resumen_diario` o `silenciada`. La decisión
+inicial de canal es:
+
+| Hecho | Push | Actividad in-app |
+|---|---|---|
+| mención directa, tarea crítica asignada o vencida | inmediata | sí |
+| cambio de custodia, `rescatado`, cierre o reapertura | inmediata para responsables | sí |
+| nuevo mensaje sin mención, avance público o recordatorio no crítico | según preferencia o resumen | sí |
+| presencia, personas viendo, reacción o cambio menor | no | opcional y agregado |
+| acción creada por el mismo destinatario | no | no como no leída |
+
+Una preferencia `silenciada` conserva únicamente alertas de seguridad definidas
+por política. El backend deduplica por destinatario, caso y hecho; una misma
+transacción no produce push, banner y actividad duplicados con ids distintos.
 
 ---
 
@@ -1861,6 +2076,8 @@ intención del usuario → request → transacción → case version/seq → out
 | `MEDIA_TOO_LARGE` | 413 | supera 5 MiB |
 | `MEDIA_TYPE_UNSUPPORTED` | 415 | MIME no permitido |
 | `MEDIA_DIMENSIONS_INVALID` | 422 | dimensiones fuera del rango |
+| `ATTACHMENT_NOT_FOUND` | 404 | adjunto privado inexistente o no visible |
+| `ATTACHMENT_NOT_READY` | 409 | adjunto aún no terminó de procesarse |
 | `PLAN_NOT_FOUND` | 404 | plan aún no creado |
 | `PLAN_VERSION_CONFLICT` | 409 | versión de plan obsoleta |
 | `EVENT_CURSOR_EXPIRED` | 409 | exige snapshot completo |
@@ -1922,7 +2139,10 @@ Reglas mínimas:
 | `POST /evolution` | `POST /media` | consumir `Media` devuelta |
 | `/close` recibe `file://` en JSON | `/stories` multipart + `/close` JSON | separar publicación y cierre; subir bytes solo en la historia |
 | cliente guarda mensajes assistant | servidor guarda ambos roles | eliminar doble escritura |
-| `ai:chat.history[]` | request con ids y contenido | servidor arma historial |
+| `ai:chat.history[]` | request con `content` y `attachmentIds[]` | servidor arma historial |
+| presencia total sin destinatario | `otherViewersCount` personalizado | eliminar la resta local |
+| no existe seguir | `PUT/DELETE /cases/:id/follow` | separar espectador de rescatista |
+| actividad dispersa | `/users/me/activity` + eventos `user:*` | bandeja y avisos sin hacer join global |
 | no existe chat de participantes | `/coordination/messages` privado | separar equipo, IA y comentarios públicos |
 | un solo caso implícito | `/users/me/cases` por atención | bandeja multi-caso y store normalizado |
 | foto de evolución aislada | `/updates` con media opcional | modelar progreso, no solo imagen |
@@ -1962,9 +2182,11 @@ Compatibilidad temporal recomendada:
 - [ ] El caso nuevo aparece por `zone:caseUpserted` con el mismo `version` que el `201`.
 - [ ] Un caso al otro lado del borde de geohash llega si está dentro de `radiusM`.
 - [ ] Create, detalle, nearby y evento de zona comparten el mismo `CaseSummary` para una versión dada.
-- [ ] Nearby puede difuminar su proyección sin sobrescribir la ubicación canónica autorizada del detalle.
+- [ ] Nearby difumina `mapLocation` sin sobrescribir `location` canónica del detalle.
 - [ ] Resolver o cerrar un caso emite `zone:caseRemoved` y retira el pin sin borrar su detalle.
 - [ ] Un listado vacío no borra del caché un detalle abierto.
+- [ ] La IA devuelve un título válido o `null`; nunca obliga al cliente a cortar la descripción.
+- [ ] Una respuesta tardía de geocodificación o nearby no cambia la dirección canónica del detalle.
 
 ### Participantes y estados
 
@@ -1975,6 +2197,7 @@ Compatibilidad temporal recomendada:
 - [ ] Saltar el último paso no marca `rescatado` sin confirmación explícita.
 - [ ] Hogar temporal y adopción crean custodia/adopción además de cambiar el estado.
 - [ ] Resolver no agrega un séptimo valor a `status`.
+- [ ] Seguir y dejar de seguir son idempotentes, no cambian el estado ni `comingCount`.
 
 ### Plan, chat e IA
 
@@ -1983,6 +2206,8 @@ Compatibilidad temporal recomendada:
 - [ ] Repetir un mensaje con el mismo `clientMessageId` no duplica burbuja ni generación.
 - [ ] Cada chunk y final incluye el mismo `caseId` y `requestId`.
 - [ ] El asistente queda persistido una sola vez y `ai:done.messageId` coincide con REST.
+- [ ] El mensaje final incluye `blocks` validados y nunca expone encabezados del prompt.
+- [ ] Una foto privada puede enviarse al asistente, reintentarse y no aparece en media pública.
 - [ ] Abrir chat por deep link con Redux vacío genera respuesta contextual por `caseId`.
 - [ ] Dos participantes autorizados ven el mismo thread de coordinación y un
   seguidor no puede leerlo.
@@ -2023,6 +2248,8 @@ Compatibilidad temporal recomendada:
   seguridad.
 - [ ] La inactividad crea como máximo un recordatorio deduplicado y nunca
   escribe `closedAt`.
+- [ ] La actividad personal se deduplica, excluye la acción propia y conserva
+  un contador de no leídos canónico.
 
 ### Donaciones
 
@@ -2038,7 +2265,9 @@ Compatibilidad temporal recomendada:
 - [ ] Un salto de `seq` dispara `/events?afterSeq=` y termina en el mismo snapshot.
 - [ ] Desconectar el socket apaga la indicación de presencia.
 - [ ] Reconectar restaura zona, caso, presencia y streaming pendiente cuando corresponda.
-- [ ] `comingCount` y `viewersCount` pueden bajar a cero.
+- [ ] `comingCount` y `otherViewersCount` pueden bajar a cero.
+- [ ] La presencia excluye todas las conexiones del destinatario sin que el
+  cliente reste uno.
 
 ### Push y deep links
 
@@ -2046,6 +2275,7 @@ Compatibilidad temporal recomendada:
 - [ ] Abrir `lolo://case/42` carga el caso con store vacío.
 - [ ] Una notificación vieja no pisa un snapshot con `version` más alta.
 - [ ] Cerrar sesión impide que el siguiente usuario reciba notificaciones de la sesión anterior.
+- [ ] Presencia y reacciones no generan push; menciones críticas sí, sin duplicarse.
 
 ### Seguridad y operación
 
