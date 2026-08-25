@@ -124,7 +124,7 @@ export function MapScreen() {
 	const dispatch = useAppDispatch();
 
 	const { coords } = useLocation();
-	const { cases, loading } = useCases(coords.latitude, coords.longitude);
+	const { cases, loading, refresh } = useCases(coords.latitude, coords.longitude);
 
 	const [selectedId, setSelectedId] = useState<string>(cases[0]?.id ?? '');
 
@@ -254,6 +254,7 @@ export function MapScreen() {
 			<MapFab
 				onReport={handleReport}
 				onRecenter={handleRecenter}
+				onRefresh={() => refresh(coords.latitude, coords.longitude)}
 			/>
 		</View>
 	);

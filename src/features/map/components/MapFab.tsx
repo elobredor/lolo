@@ -15,10 +15,11 @@ import { tokens } from '@/theme/tokens';
 interface MapFabProps {
 	onReport: () => void;
 	onRecenter?: () => void;
+	onRefresh?: () => void;
 }
 
 
-export function MapFab({ onReport, onRecenter }: MapFabProps) {
+export function MapFab({ onReport, onRecenter, onRefresh }: MapFabProps) {
 	const insets = useSafeAreaInsets();
 	const rotation = useSharedValue(0);
 
@@ -46,7 +47,7 @@ export function MapFab({ onReport, onRecenter }: MapFabProps) {
 				<Pressable style={styles.smallBtn} onPress={onRecenter}>
 					<Icon name="location" size={20} color={tokens.color.primary} />
 				</Pressable>
-				<Pressable style={styles.smallBtn}>
+				<Pressable style={styles.smallBtn} onPress={onRefresh}>
 					<Icon name="layers" size={20} color={tokens.color.text} />
 				</Pressable>
 			</View>
