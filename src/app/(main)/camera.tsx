@@ -102,7 +102,7 @@ export default function CameraScreen() {
 	}
 
 	const [permission, requestPermission] = useCameraPermissions();
-	const { coords, address, loading: locLoading } = useLocation();
+	const { coords, address, hasRealCoords, capturedAt, accuracy, loading: locLoading } = useLocation();
 
 	useEffect(() => {
 		dispatch(reportFlowStarted({
@@ -224,9 +224,12 @@ export default function CameraScreen() {
 				pathname: '/(main)/report',
 				params: {
 					photoUri: compressed.uri,
-					lat:      String(coords.latitude),
-					lng:      String(coords.longitude),
-					address:  address,
+					lat: hasRealCoords ? String(coords.latitude) : '',
+					lng: hasRealCoords ? String(coords.longitude) : '',
+					address: hasRealCoords ? address : '',
+					locationSource: hasRealCoords ? 'device' : 'manual_pin',
+					capturedAt: capturedAt ?? '',
+					accuracyM: accuracy == null ? '' : String(accuracy),
 				},
 			});
 		} catch (error) {
@@ -246,7 +249,7 @@ export default function CameraScreen() {
 		dispatch(reportInteractionRecorded({ name: 'gallery_opened' }));
 		try {
 			const result = await ImagePicker.launchImageLibraryAsync({
-				mediaTypes: ImagePicker.MediaTypeOptions.Images,
+				mediaTypes: ['images'],
 				quality:    0.9,
 			});
 			if (result.canceled || !result.assets[0]) {
@@ -281,9 +284,12 @@ export default function CameraScreen() {
 				pathname: '/(main)/report',
 				params: {
 					photoUri: compressed.uri,
-					lat:      String(coords.latitude),
-					lng:      String(coords.longitude),
-					address:  address,
+					lat: hasRealCoords ? String(coords.latitude) : '',
+					lng: hasRealCoords ? String(coords.longitude) : '',
+					address: hasRealCoords ? address : '',
+					locationSource: hasRealCoords ? 'device' : 'manual_pin',
+					capturedAt: capturedAt ?? '',
+					accuracyM: accuracy == null ? '' : String(accuracy),
 				},
 			});
 		} catch (error) {

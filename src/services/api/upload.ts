@@ -14,6 +14,7 @@
  *   // attach to case creation request
  */
 import { File } from 'expo-file-system';
+import { Platform } from 'react-native';
 
 export interface PhotoFile {
 	uri:  string;
@@ -38,10 +39,15 @@ export function buildPhotoFile(uri: string): PhotoFile {
  * Appends a photo to an existing FormData object under the key `photos`.
  * React Native's FormData accepts { uri, name, type } as a file value.
  */
-export function appendPhotoToForm(form: FormData, photo: PhotoFile): void {
-	// React Native FormData accepts the file descriptor object directly
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	form.append('photos', photo as any);
+export async function appendPhotoToForm(form: FormData, photo: PhotoFile, field = 'photo'): Promise<void> {
+  if (Platform.OS === 'web') {
+    const response = await fetch(photo.uri);
+    const blob = await response.blob();
+    if (blob.size > 5 * 1024 * 1024) throw new Error('La foto supera el límite de 5 MiB.');
+    form.append(field, blob, photo.name);
+  } else {
+    form.append(field, photo as unknown as Blob);
+  }
 }
 
 /**

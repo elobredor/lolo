@@ -1,0 +1,88 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+const ts = require('typescript');
+const { z } = require('zod');
+const root = path.resolve(__dirname, '..');
+const source = path.join(root, 'src/types/mvp.ts');
+const compiled = new Module(source, module);
+compiled.filename = source;
+compiled.paths = module.paths;
+compiled._compile(ts.transpileModule(fs.readFileSync(source, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, source);
+const dto = compiled.exports;
+const schemas = {};
+for (const [name, schema] of Object.entries({ CaseSummary: dto.caseSchema, CaseDetail: dto.caseDetailSchema, CaseEvent: dto.eventSchema, EventPage: dto.eventPageSchema, Participant: dto.participantSchema, Media: dto.storedMediaSchema, Post: dto.postSchema, PostRead: dto.postReadSchema, Comment: dto.commentSchema, CaseUpdate: dto.updateSchema, User: dto.userSchema })) {
+  const json = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' });
+  delete json.$schema;
+  schemas[name] = json;
+}
+const ref = name => ({ $ref: `#/components/schemas/${name}` });
+const object = (properties, required = Object.keys(properties)) => ({ type: 'object', ...(required.length ? { required } : {}), properties });
+const string = { type: 'string' };
+const uuid = { type: 'string', format: 'uuid' };
+const text = max => ({ type: 'string', minLength: 1, maxLength: max });
+const data = value => object({ data: value });
+const page = name => object({ data: { type: 'array', items: ref(name) }, meta: object({ nextCursor: { type: 'string', nullable: true }, hasMore: { type: 'boolean' } }) });
+schemas.Error = object({ error: string, message: string, details: { type: 'object', additionalProperties: true, nullable: true }, requestId: string });
+schemas.Transition = object({ case: ref('CaseDetail'), event: { ...ref('CaseEvent'), nullable: true }, changed: { type: 'boolean' } });
+schemas.CreateCase = object({ title: text(200), description: { type: 'string', maxLength: 2000 }, species: schemas.CaseSummary.properties.species, urgency: schemas.CaseSummary.properties.urgency,
+  location: object({ lat: { type: 'number', minimum: -90, maximum: 90 }, lng: { type: 'number', minimum: -180, maximum: 180 }, source: { type: 'string', enum: ['device','manual_pin'] }, capturedAt: { type: 'string', format: 'date-time', nullable: true }, accuracyM: { type: 'number', nullable: true }, address: { type: 'string', nullable: true }, addressSource: { type: 'string', enum: ['user','reverse_geocoded'], nullable: true } }) });
+schemas.UpdateInput = object({ kind: { type: 'string', enum: ['estado_general','atencion_veterinaria','alimentacion','hogar_temporal'] }, text: text(2000), condition: { type: 'string', enum: ['mejorando','estable','empeorando'] }, visibility: { type: 'string', enum: ['equipo','publica'] }, occurredAt: { type: 'string', format: 'date-time' } });
+schemas.PostInput = object({ purpose: schemas.Post.properties.purpose, caption: text(2000), coverMediaId: uuid, sourceUpdateId: uuid }, ['purpose','caption','coverMediaId']);
+schemas.Account = object({ id: { type: 'integer' }, name: text(100), email: { type: 'string', nullable: true }, status: string, version: { type: 'integer', minimum: 1 } });
+schemas.Progress = object({ careAnchorAt: { type: 'string', nullable: true }, weeks: { type: 'array', items: object({ weekNumber: { type: 'integer' }, startsAt: string, endsAt: string, updateCount: { type: 'integer' } }) }, meta: object({ hasMore: { type: 'boolean' }, nextBeforeWeek: { type: 'integer', nullable: true } }) });
+const paths = {};
+const query = (name, schema = string, required = false) => ({ name, in: 'query', required, schema });
+const pagination = [query('cursor'), query('limit', { type: 'integer', minimum: 1, maximum: 100, default: 30 })];
+function add(route, method, { result, input, public: isPublic = false, key = false, version = false, list, queries = [], multipart, status = 200, summary } = {}) {
+  const parameters = [...route.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: 'path', required: true, schema: name === 'caseId' ? { type: 'integer', minimum: 1 } : uuid }));
+  if (key) parameters.push({ name: 'Idempotency-Key', in: 'header', required: true, schema: uuid });
+  if (version) parameters.push({ name: 'If-Match', in: 'header', required: true, schema: { type: 'string', example: '"3"' } });
+  parameters.push(...queries);
+  const op = { summary: summary ?? `${method.toUpperCase()} ${route}`, security: isPublic ? [] : [{ bearerAuth: [] }], parameters,
+    responses: { [status]: { description: 'Operación confirmada', content: { 'application/json': { schema: list ? page(list) : data(typeof result === 'string' ? ref(result) : result ?? {}) } } } } };
+  for (const code of [401,403,404,409,413,415,422,429,500]) op.responses[code] = { description: 'Error; conservar el borrador y requestId', content: { 'application/json': { schema: ref('Error') } } };
+  if (input) op.requestBody = { required: true, content: { 'application/json': { schema: typeof input === 'string' ? ref(input) : input } } };
+  if (multipart) op.requestBody = { required: true, content: { 'multipart/form-data': { schema: object({ metadata: { type: 'string', description: `JSON serializado de ${multipart.metadata}` }, [multipart.field]: multipart.multiple ? { type: 'array', maxItems: 5, items: { type: 'string', format: 'binary' } } : { type: 'string', format: 'binary' } }, multipart.multiple ? ['metadata'] : ['metadata',multipart.field]) } } };
+  (paths[route] ??= {})[method] = op;
+}
+add('/auth/me','get',{ result:'Account' });
+add('/auth/logout','post',{ result: object({ loggedOut: { type: 'boolean' } }) });
+add('/auth/refresh','post',{ public:true, input:object({ refreshToken: string }), result: object({ accessToken:string, refreshToken:string }) });
+add('/users/me','patch',{ version:true, input:object({ name:text(100) }), result:'Account' });
+add('/users/me/cases','get',{ list:'CaseSummary', queries:[...pagination, query('relation',{ type:'string',enum:['reported','participating','caregiving','following'] }),query('status',schemas.CaseSummary.properties.status)] });
+add('/cases/nearby','get',{ public:true, list:'CaseSummary', queries:[...pagination,query('lat',{type:'number',minimum:-90,maximum:90},true),query('lng',{type:'number',minimum:-180,maximum:180},true),query('radiusM',{type:'number',minimum:1,default:5000})] });
+add('/cases','post',{ key:true, result:'CaseDetail', status:201, multipart:{ metadata:'CreateCase',field:'photo' } });
+add('/cases/{caseId}','get',{ public:true,result:'CaseDetail' });
+add('/cases/{caseId}','patch',{ version:true,input:object({title:text(200),description:text(2000)}),result:'CaseDetail' });
+add('/cases/{caseId}/events','get',{ public:true,list:'CaseEvent',queries:[query('afterSeq',{type:'integer',minimum:0})] });
+paths['/cases/{caseId}/events'].get.responses[200].content['application/json'].schema = ref('EventPage');
+for (const [action,method,input] of [['coming','post'],['coming','delete'],['arrived','post'],['rescue','post',object({note:string},[])],['caregiver/me','put'],['caregiver/me','delete',object({reason:text(2000)})],['foster-home','post',object({note:text(2000)})],['close','post',object({reason:{type:'string',enum:['custodia_estable','reintegrado_con_tutor','traslado_organizacion','adopcion_confirmada']},summary:text(2000),finalUpdateId:uuid},['reason','summary'])],['resolve','post',object({resolution:{type:'string',enum:['no_encontrado','fallecido','falsa_alarma','duplicado']},note:text(2000),duplicateCaseId:{type:'integer',minimum:1}},['resolution','note'])],['reopen','post',object({reason:text(2000)})]]) add(`/cases/{caseId}/${action}`,method,{key:true,result:'Transition',input});
+for (const method of ['put','delete']) add('/cases/{caseId}/follow',method,{result:'CaseDetail'});
+add('/cases/{caseId}/updates','get',{ public:true,list:'CaseUpdate',queries:[...pagination,query('weekNumber',{type:'integer',minimum:1})] });
+add('/cases/{caseId}/updates','post',{ key:true,result:'CaseUpdate',status:201,multipart:{metadata:'UpdateInput',field:'photos[]',multiple:true} });
+add('/cases/{caseId}/updates/{updateId}','patch',{version:true,input:'UpdateInput',result:'CaseUpdate'});
+add('/cases/{caseId}/updates/{updateId}','delete',{key:true,input:object({reason:text(2000)}),result:'CaseUpdate'});
+add('/cases/{caseId}/progress','get',{result:'Progress',queries:[query('beforeWeek',{type:'integer',minimum:1}),query('limit',{type:'integer',minimum:1,maximum:100})]});
+add('/cases/{caseId}/media','get',{public:true,list:'Media',queries:pagination});
+add('/cases/{caseId}/media','post',{key:true,result:'Media',status:201,multipart:{metadata:'{visibility:public}',field:'photo'}});
+add('/media/{mediaId}','get',{public:true,result:'Media'});
+add('/media/{mediaId}/content','get',{public:true,result:{type:'string',format:'binary'}});
+add('/cases/{caseId}/posts','get',{public:true,list:'Post',queries:pagination});
+add('/cases/{caseId}/posts','post',{key:true,input:'PostInput',result:'Post',status:201});
+add('/posts','get',{public:true,list:'Post',queries:pagination});
+add('/posts/{postId}','get',{public:true,result:'PostRead'});
+add('/posts/{postId}','patch',{version:true,input:object({caption:text(2000)}),result:'Post'});
+add('/posts/{postId}','delete',{key:true,result:'PostRead'});
+add('/posts/{postId}/comments','get',{public:true,list:'Comment',queries:pagination});
+add('/posts/{postId}/comments','post',{key:true,input:object({text:text(500)}),result:'Comment',status:201});
+add('/posts/{postId}/comments/{commentId}','patch',{version:true,input:object({text:text(500)}),result:'Comment'});
+add('/posts/{postId}/comments/{commentId}','delete',{key:true,result:'Comment'});
+for (const method of ['put','delete']) add('/posts/{postId}/like',method,{result:object({liked:{type:'boolean'},likeCount:{type:'integer',minimum:0}})});
+const document = { openapi:'3.0.3', info:{ title:'Lolo MVP: contrato propuesto por el cliente', version:'0.1.0', description:'Pendiente de conformidad del nuevo backend. OAuth, eliminación de cuenta, evidencia de adopción, IA y Socket requieren decisiones externas y permanecen desactivados. No certifica un servicio disponible.' }, servers:[{url:'/api/v2'}], paths, components:{securitySchemes:{bearerAuth:{type:'http',scheme:'bearer'}},schemas} };
+const output = JSON.stringify(document,null,2)+'\n';
+const destination = path.join(root,'docs/openapi-mvp.json');
+if (process.argv.includes('--check')) {
+  if (!fs.existsSync(destination) || fs.readFileSync(destination,'utf8') !== output) throw new Error('Regenera docs/openapi-mvp.json.');
+} else fs.writeFileSync(destination,output);
+console.log(`${Object.values(paths).reduce((n, p) => n + Object.keys(p).length,0)} operaciones documentadas.`);

@@ -49,11 +49,11 @@ export function MapSelectedCard({ caseItem, onOpenDetail }: MapSelectedCardProps
 					{caseItem.comingCount > 0 && (
 						<View style={styles.liveRow}>
 							<View style={styles.liveDot} />
-							<Text style={styles.liveText}>EN VIVO</Text>
+							<Text style={styles.liveText}>PARTICIPACIÓN</Text>
 							<Text style={styles.meta}> · </Text>
-							<Icon name="eye" size={12} color={tokens.color.textSoft} />
+							{caseItem.presenceKnown && <><Icon name="eye" size={12} color={tokens.color.textSoft} />
 							<Text style={styles.meta}> {caseItem.viewers} viendo</Text>
-							<Text style={styles.meta}> · </Text>
+							<Text style={styles.meta}> · </Text></>}
 							<Icon name="run" size={12} color={tokens.color.accent} />
 							<Text style={styles.comingText}> {caseItem.comingCount} en camino</Text>
 						</View>

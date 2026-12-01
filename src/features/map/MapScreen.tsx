@@ -6,7 +6,8 @@ import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps
 import { createReportFlowId } from '@/diagnostics/flowLogger';
 import { useLocation } from '@/hooks/useLocation';
 import { socketClient } from '@/realtime/socketClient';
-import { GOOGLE_MAPS_API_KEY } from '@/services/constants';
+import { Button } from '@/components/ui/Button';
+import { Notice } from '@/components/ui/MvpScreen';
 import { useAppDispatch } from '@/store/hooks';
 import { upsertCase } from '@/store/slices/casesSlice';
 import {
@@ -82,7 +83,7 @@ function PinMarker({
 
 	return (
 		<Marker
-			coordinate={{ latitude: caseItem.latitude, longitude: caseItem.longitude }}
+			coordinate={{ latitude: caseItem.mapLocation?.lat ?? caseItem.latitude, longitude: caseItem.mapLocation?.lng ?? caseItem.longitude }}
 			onPress={onPress}
 			tracksViewChanges={tracks}
 			anchor={{ x: 0.5, y: 1 }}
@@ -124,7 +125,7 @@ export function MapScreen() {
 	const dispatch = useAppDispatch();
 
 	const { coords } = useLocation();
-	const { cases, loading, refresh } = useCases(coords.latitude, coords.longitude);
+	const { cases, loading, error, refresh, hasMore, loadMore } = useCases(coords.latitude, coords.longitude);
 
 	const [selectedId, setSelectedId] = useState<string>(cases[0]?.id ?? '');
 
@@ -231,6 +232,8 @@ export function MapScreen() {
 			</MapView>
 
 			<MapHeader activeCount={cases.length} />
+      {hasMore && <View style={{ position: 'absolute', top: 145, right: 16 }}><Button label="Más casos" size="sm" disabled={loading} onPress={loadMore} /></View>}
+      {error && <View style={{ position: 'absolute', top: 200, left: 16, right: 16, backgroundColor: tokens.color.surface, padding: 12, borderRadius: 12 }}><Notice error text={error} /></View>}
 			<MapLegendChips
 				criticalCount={stats.criticalCount}
 				reportedCount={stats.reportedCount}

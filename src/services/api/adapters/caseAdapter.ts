@@ -1,103 +1,28 @@
-import type { BackendCase, BackendTimelineEvent } from '@/types/backendCase';
-import type { CaseStatus, CaseTimelineEvent, CaseUrgency, RescueCase } from '@/types/case';
+import { caseSchema, type CaseDto } from '@/types/mvp';
+import type { CaseTimelineEvent, RescueCase } from '@/types/case';
 import { formatAgo } from '@/utils/formatAgo';
-
-const VALID_STATUSES: CaseStatus[] = [
-	'avistado', 'en_camino', 'en_rescate', 'rescatado', 'hogar_temporal', 'adoptado',
-];
-const VALID_URGENCIES: CaseUrgency[] = ['critico', 'urgente', 'observacion'];
-
-/**
- * Mapa de eventType del backend → icon del frontend.
- * Fuente primaria: eventType (semántico y estable).
- */
-const EVENT_TYPE_ICON: Record<string, CaseTimelineEvent['icon']> = {
-	reporte:        'report',
-	avistado:       'eye',
-	en_camino:      'run',
-	en_rescate:     'run',
-	llegada:        'check',
-	rescatado:      'check',
-	hogar_temporal: 'home',
-	adoptado:       'home',
-	atencion_vet:   'med',
-	observacion:    'eye',
-};
-
-/**
- * Fallback: mapeo del campo `icon` que retorna el backend
- * (e.g. "flag", "walking") → icon interno del frontend.
- */
-const BACKEND_ICON_MAP: Record<string, CaseTimelineEvent['icon']> = {
-	flag:    'report',
-	walking: 'run',
-	run:     'run',
-	eye:     'eye',
-	check:   'check',
-	home:    'home',
-	med:     'med',
-	shield:  'run',
-};
-
-function adaptTimelineEvent(ev: BackendTimelineEvent): CaseTimelineEvent {
-	const icon: CaseTimelineEvent['icon'] =
-		EVENT_TYPE_ICON[ev.eventType] ??
-		BACKEND_ICON_MAP[ev.icon]    ??
-		'report'; // fallback seguro
-
-	return {
-		t:      formatAgo(ev.createdAt),
-		who:    ev.who?.name ?? 'Alguien',
-		action: ev.action ?? ev.description ?? '',
-		icon,
-	};
-}
-
-export function adaptBackendCase(raw: BackendCase): RescueCase {
-	const photo = raw.photoUrls?.[0] ?? raw.photos?.[0] ?? '';
-
-	const status: CaseStatus = VALID_STATUSES.includes(raw.status as CaseStatus)
-		? (raw.status as CaseStatus)
-		: 'avistado';
-
-	const urgency: CaseUrgency = VALID_URGENCIES.includes(raw.urgency as CaseUrgency)
-		? (raw.urgency as CaseUrgency)
-		: 'observacion';
-
-	const coming = (raw.rescuers ?? []).map((r) => ({
-		userId: r.userId ?? r.id,
-		name:   r.name   ?? `Usuario #${r.id}`,
-		avatar: r.avatar ?? '',
-		eta:    r.eta    ?? '',
-		mode:   r.mode   ?? 'a pie',
-	}));
-
-	const rawEvents =
-		raw.timeline ??
-		(raw as BackendCase & { events?: BackendTimelineEvent[] }).events ??
-		[];
-	const timeline = rawEvents.map(adaptTimelineEvent);
-
-	return {
-		id:             String(raw.id),
-		name:           raw.title,
-		species:        (raw.species as RescueCase['species']) ?? 'perro',
-		urgency,
-		status,
-		photo,
-		location:       raw.address ?? '',
-		distance:       '',
-		ago:            formatAgo(raw.createdAt),
-		reporter:       `Usuario #${raw.reporterId}`,
-		reporterAvatar: '',
-		reporterId:     String(raw.reporterId),
-		description:    raw.description ?? '',
-		viewers:        0,
-		comingCount:    coming.length,
-		coming,
-		timeline,
-		latitude:       raw.location.lat,
-		longitude:      raw.location.lng,
-		critical:       urgency === 'critico',
-	};
+import { formatDistance } from '@/utils/geo';
+const icons: Record<string, CaseTimelineEvent['icon']> = { reporte: 'report', en_camino: 'run', llegada: 'check', rescatado: 'check', hogar_temporal: 'home', adoptado: 'home', atencion_vet: 'med' };
+export function adaptBackendCase(input: CaseDto): RescueCase {
+  const parsed = caseSchema.safeParse(input);
+  if (!parsed.success) throw new Error('El servidor devolvió un caso incompatible. Actualiza e intenta de nuevo.');
+  const raw = parsed.data;
+  const point = raw.location ?? raw.mapLocation;
+  return {
+    id: String(raw.id), version: raw.version, name: raw.title, species: raw.species, urgency: raw.urgency,
+    status: raw.status, photo: raw.cover?.url ?? '', coverMediaId: raw.cover?.id ?? null,
+    location: raw.location?.address ?? raw.mapLocation.areaLabel ?? 'Zona aproximada',
+    latitude: point.lat, longitude: point.lng, mapLocation: raw.mapLocation,
+    distance: raw.distanceM == null ? '' : formatDistance(raw.distanceM), ago: formatAgo(raw.createdAt),
+    reporter: raw.reporter.name, reporterAvatar: raw.reporter.avatarUrl ?? '', reporterId: raw.reporter.id,
+    description: raw.description ?? '', viewers: raw.presence?.otherViewersCount ?? 0, presenceKnown: raw.presence !== undefined,
+    comingCount: raw.comingCount,
+    coming: (raw.participants ?? []).filter(p => p.state === 'en_camino').map(p => ({ userId: p.user.id, name: p.user.name, avatar: p.user.avatarUrl ?? '', eta: '', mode: p.travelMode ?? '' })),
+    timeline: (raw.recentEvents ?? []).map(e => ({ id: String(e.id), seq: e.seq, occurredAt: e.occurredAt, t: formatAgo(e.occurredAt), who: e.actor?.name ?? 'Lolo', action: e.description, icon: icons[e.type] ?? 'report' })),
+    recentEvents: raw.recentEvents, participants: raw.participants, capabilities: raw.capabilities,
+    createdAt: raw.createdAt, updatedAt: raw.updatedAt, lastEventSeq: raw.lastEventSeq,
+    careAnchorAt: raw.careAnchorAt, rescuedAt: raw.rescuedAt, currentCaregiverId: raw.currentCaregiverId,
+    closedAt: raw.closedAt, resolution: raw.resolution, critical: raw.urgency === 'critico',
+    following: raw.myContext?.roles.includes('seguidor'),
+  };
 }

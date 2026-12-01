@@ -28,13 +28,13 @@ export interface ServerToClientEvents {
 	'ai:error':           (data: { message: string }) => void;
 	'ai:history':         (data: {
 		caseId:   number;
-		messages: Array<{
+		messages: {
 			id:        string;
 			role:      'user' | 'assistant';
 			content:   string;
 			cards?:    unknown;
 			createdAt: string;
-		}>;
+		}[];
 	}) => void;
 }
 
@@ -70,7 +70,7 @@ export const socketClient = {
 	},
 
 	connect(token: string): LotoSocket {
-		if (_socket?.connected) return _socket;
+		if (_socket?.connected && _socket.auth && typeof _socket.auth === 'object' && _socket.auth.token === token) return _socket;
 
 		// Disconnect stale socket before creating a new one
 		if (_socket) {
@@ -86,7 +86,7 @@ export const socketClient = {
 		}) as LotoSocket;
 
 		if (__DEV__) {
-			console.log('[socket] connecting to', SOCKET_URL, 'token[:20]:', token.slice(0, 20));
+			console.log('[socket] connecting to', SOCKET_URL);
 			_socket.on('connect',       () => console.log('[socket] connected', _socket?.id));
 			_socket.on('disconnect',    (reason) => console.log('[socket] disconnected', reason));
 			_socket.on('connect_error', (err)    => console.warn('[socket] connect_error', err.message));

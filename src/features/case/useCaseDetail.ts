@@ -12,7 +12,7 @@
  *     y se expone el error sin blanquear la UI.
  */
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCaseById, upsertCase } from '@/store/slices/casesSlice';
 import { socketClient } from '@/realtime/socketClient';
@@ -29,30 +29,40 @@ interface UseCaseDetailReturn {
 export function useCaseDetail(id: string | undefined): UseCaseDetailReturn {
 	const dispatch   = useAppDispatch();
 	// Selector is stable per id — memoised inside createSelector
-	const storeCase  = useAppSelector(selectCaseById(id));
+	const selector = useMemo(() => selectCaseById(id), [id]);
+	const storeCase = useAppSelector(selector);
+	const revision = useAppSelector(s => s.auth.sessionRevision);
+	const generation = useRef(0);
+	const activeRevision = useRef(revision);
+	activeRevision.current = revision;
 
 	const [loading, setLoading] = useState(!storeCase); // no spinner si ya hay dato
 	const [error,   setError]   = useState<string | null>(null);
 
 	const fetchCase = useCallback(async () => {
 		if (!id) return;
+		const request = ++generation.current;
+		const expectedRevision = revision;
 		setLoading(true);
 		setError(null);
 		try {
 			const data = await casesApi.getById(id);
+			if (request !== generation.current || expectedRevision !== activeRevision.current) return;
 			dispatch(upsertCase(data));
 		} catch (err: unknown) {
+			if (request !== generation.current || expectedRevision !== activeRevision.current) return;
 			const msg = err instanceof Error ? err.message : 'Error cargando el caso';
 			setError(msg);
 		} finally {
-			setLoading(false);
+			if (request === generation.current && expectedRevision === activeRevision.current) setLoading(false);
 		}
-	}, [id, dispatch]);
+	}, [id, dispatch, revision]);
 
 	// Refetch al entrar o volver a la pantalla (timeline y estado actualizado).
 	useFocusEffect(
 		useCallback(() => {
 			fetchCase();
+			return () => { generation.current++; };
 		}, [fetchCase]),
 	);
 

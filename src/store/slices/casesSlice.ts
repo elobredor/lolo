@@ -5,6 +5,7 @@ import { mergeRescueCase } from '@/utils/mergeRescueCase';
 
 interface CasesState {
 	items:     RescueCase[];
+	nearbyIds: string[];
 	loading:   boolean;
 	error:     string | null;
 	lastFetch: number | null;   // timestamp ms
@@ -12,6 +13,7 @@ interface CasesState {
 
 const initialState: CasesState = {
 	items:     [],
+	nearbyIds: [],
 	loading:   false,
 	error:     null,
 	lastFetch: null,
@@ -27,10 +29,12 @@ const casesSlice = createSlice({
 		},
 		fetchSuccess: (state, action: PayloadAction<RescueCase[]>) => {
 			state.loading = false;
-			state.items = action.payload.map((incoming) => {
-				const existing = state.items.find((c) => c.id === incoming.id);
-				return mergeRescueCase(incoming, existing);
-			});
+            state.nearbyIds = action.payload.map(c => c.id);
+            for (const incoming of action.payload) {
+              const idx = state.items.findIndex(c => c.id === incoming.id);
+              if (idx < 0) state.items.push(incoming);
+              else state.items[idx] = mergeRescueCase(incoming, state.items[idx]);
+            }
 			state.lastFetch = Date.now();
 		},
 		fetchError: (state, action: PayloadAction<string>) => {

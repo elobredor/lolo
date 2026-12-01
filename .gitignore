@@ -44,3 +44,6 @@ example
 /android
 # Local Pi runtime state
 .atl/
+
+# Paquete local de validación del MVP
+/output/mvp-android/

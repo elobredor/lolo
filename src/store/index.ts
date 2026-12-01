@@ -70,7 +70,9 @@ function preservePersistMeta(fresh: AppState, previous: AppState | undefined): A
  */
 const rootReducer = (state: AppState | undefined, action: Action): AppState => {
 	if (action.type === logout.type) {
-		return preservePersistMeta(appReducer(undefined, action), state);
+		const fresh = preservePersistMeta(appReducer(undefined, action), state);
+		fresh.auth.sessionRevision = (state?.auth.sessionRevision ?? 0) + 1;
+		return fresh;
 	}
 	return appReducer(state, action);
 };
@@ -78,7 +80,6 @@ const rootReducer = (state: AppState | undefined, action: Action): AppState => {
 /**
  * Enhancer de Reactotron — sólo en dev.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const enhancers: any[] = [];
 if (__DEV__) {
 	// eslint-disable-next-line @typescript-eslint/no-require-imports

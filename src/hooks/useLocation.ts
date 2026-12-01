@@ -11,6 +11,7 @@ interface LocationState {
 		longitude: number;
 	} | null;
 	accuracy: number | null;
+	capturedAt: string | null;
 	address: string;
 	permissionGranted: boolean;
 	loading: boolean;
@@ -26,6 +27,7 @@ export function useLocation() {
 	const [state, setState] = useState<LocationState>({
 		coords:           null,
 		accuracy:         null,
+		capturedAt: null,
 		address:          'Barranquilla, Colombia',
 		permissionGranted: false,
 		loading:          true,
@@ -82,6 +84,7 @@ export function useLocation() {
 					...s,
 					coords:   { latitude: initial.coords.latitude, longitude: initial.coords.longitude },
 					accuracy: initial.coords.accuracy ?? null,
+					capturedAt: new Date(initial.timestamp).toISOString(),
 					loading:  false,
 				}));
 				await resolveAddress(initial.coords.latitude, initial.coords.longitude);
@@ -89,7 +92,7 @@ export function useLocation() {
 
 				// Watch continuo — coords se actualizan cada ~5 m; address solo se
 				// re-resuelve cuando el desplazamiento acumulado supera el umbral.
-				watchRef.current = await Location.watchPositionAsync(
+				const subscription = await Location.watchPositionAsync(
 					{ accuracy: Location.Accuracy.Balanced, distanceInterval: 5 },
 					(loc) => {
 						if (cancelled) return;
@@ -97,6 +100,7 @@ export function useLocation() {
 							...s,
 							coords:   { latitude: loc.coords.latitude, longitude: loc.coords.longitude },
 							accuracy: loc.coords.accuracy ?? null,
+							 capturedAt: new Date(loc.timestamp).toISOString(),
 						}));
 
 						const last = lastResolvedAtRef.current;
@@ -108,6 +112,8 @@ export function useLocation() {
 						}
 					},
 				);
+				if (cancelled) subscription.remove();
+				else watchRef.current = subscription;
 			} catch {
 				// Permiso concedido pero ubicación no disponible (simulador, GPS apagado, etc.)
 				if (cancelled) return;
@@ -123,6 +129,8 @@ export function useLocation() {
 
 	return {
 		coords:            state.coords ?? BARRANQUILLA_DEFAULT,
+		hasRealCoords: !!state.coords,
+		capturedAt: state.capturedAt,
 		accuracy:          state.accuracy,
 		address:           state.address,
 		permissionGranted: state.permissionGranted,

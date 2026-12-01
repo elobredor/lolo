@@ -61,3 +61,14 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+
+## Frontend del nuevo MVP
+
+La app consume el contrato `/api/v2`. Configura `EXPO_PUBLIC_API_URL` con la dirección del nuevo backend; el servicio anterior no es compatible con estos flujos.
+
+- Contrato y dependencias pendientes: [contrato del cliente](docs/contrato-cliente-mvp.md).
+- API propuesta para implementar en el nuevo servicio: [OpenAPI MVP](docs/openapi-mvp.json).
+- Verificación local: `npm run typecheck`, `npm run lint` y `npm run test:mvp`.
+- OAuth tiene un adaptador pendiente de proveedor en `src/services/identityProvider.ts`; el formulario de contraseña fue retirado.
+- IA y plan están desactivados; adopción y eliminación de cuenta esperan sus reglas de producto. No se presentan como funciones integradas.

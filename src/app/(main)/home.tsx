@@ -8,6 +8,9 @@ export default function HomeScreen() {
 	return (
 		<View style={styles.root}>
 			<MapScreen />
+      <Pressable style={[styles.diagnosticsButton, { left: 16, right: undefined, top: 145 }]} onPress={() => router.push('/(main)/feed')}>
+        <Text style={styles.diagnosticsLabel}>Comunidad</Text>
+      </Pressable>
 			{isFlowLoggingEnabled() && (
 				<Pressable
 					style={styles.diagnosticsButton}

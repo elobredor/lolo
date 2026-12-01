@@ -5,6 +5,7 @@
  * - Disconnects on logout or unmount.
  * - Safe to call from _layout.tsx or any provider — idempotent.
  */
+import { REALTIME_ENABLED } from '@/services/constants';
 import { useEffect } from 'react';
 import { useAppSelector } from '@/store/hooks';
 import { socketClient } from './socketClient';
@@ -16,7 +17,7 @@ export function useSocket(): void {
 
 	useEffect(() => {
 		// Never connect with a mock token — the backend will reject it
-		if (isAuthenticated && token && !isMockSession) {
+		if (REALTIME_ENABLED && isAuthenticated && token && !isMockSession) {
 			socketClient.connect(token);
 		} else {
 			socketClient.disconnect();

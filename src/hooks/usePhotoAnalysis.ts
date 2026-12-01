@@ -9,11 +9,11 @@ export function usePhotoAnalysis() {
 	const [analysis, setAnalysis] = useState<PhotoAnalysis | null>(null);
 	const [error, setError]       = useState<string | null>(null);
 
-	const analyze = useCallback(async (photoUri: string) => {
+	const analyze = useCallback(async (_photoUri: string) => {
 		setStatus('loading');
 		setError(null);
 		try {
-			const result = await aiPhotoApi.analyze(photoUri);
+			const result = await aiPhotoApi.analyze();
 			setAnalysis(result);
 			setStatus('done');
 			return result;

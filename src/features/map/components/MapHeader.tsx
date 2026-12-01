@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -43,13 +44,13 @@ export function MapHeader({ activeCount }: MapHeaderProps) {
 					<View style={styles.subRow}>
 						<Icon name="location" size={11} color={tokens.color.textSoft} />
 						<Text style={styles.sub}>
-							Barranquilla · El Prado · {activeCount} activos cerca
+							{activeCount} casos cerca de esta zona
 						</Text>
 					</View>
 				</View>
-				<Pressable style={styles.bellBtn}>
-					<Icon name="bell" size={17} color={tokens.color.text} />
-					<View style={styles.bellDot} />
+				<Pressable style={styles.bellBtn} onPress={() => router.push('/(main)/account')} accessibilityLabel="Mi cuenta y mis casos">
+					<Icon name="home" size={17} color={tokens.color.text} />
+
 				</Pressable>
 			</View>
 		</LinearGradient>

@@ -1,4 +1,6 @@
-import axios, { type AxiosRequestConfig } from 'axios';
+import axios, { create, type AxiosRequestConfig } from 'axios';
+import { ApiError } from './ApiError';
+import { identityProvider } from './identityProvider';
 
 import {
 	recordFlowEvent,
@@ -11,7 +13,7 @@ import { purgeSession } from '@/store/purgeSession';
 import { tokensRefreshed } from '@/store/slices/authSlice';
 import { getData, setData, STORAGE_KEYS } from '@/utils/storageUtils';
 
-export const httpClient = axios.create({
+export const httpClient = create({
 	baseURL: BASE_URL_API,
 	timeout: REQUEST_TIMEOUT,
 });
@@ -27,6 +29,7 @@ interface FlowRequestContext {
 
 type DiagnosticAxiosConfig = AxiosRequestConfig & {
 	_flowRequest?: FlowRequestContext;
+	_sessionRevision?: number;
 };
 
 function currentFlowContext(): Pick<FlowRequestContext, 'flowId' | 'screen'> {
@@ -60,7 +63,12 @@ function interactionIdFrom(headers: unknown): string | null {
 // ── Request: inject Bearer token ──────────────────────────────────────────────
 
 httpClient.interceptors.request.use(async (config) => {
+	const revision = store.getState().auth.sessionRevision;
 	const token = await getData<string>(STORAGE_KEYS.userToken);
+	if (revision !== store.getState().auth.sessionRevision) throw new ApiError('La sesión cambió. Vuelve a intentar.', 401, 'SESSION_CHANGED');
+	if (isMockToken(token) && !['get', 'head', 'options'].includes(config.method?.toLowerCase() ?? 'get')) {
+		throw new ApiError(MOCK_SESSION_MESSAGE, 401, 'ACCOUNT_REQUIRED');
+	}
 
 	// Un token de exploración no es válido para el backend: mandarlo garantiza
 	// un 401 y, con él, el cierre de la sesión de exploración.
@@ -69,6 +77,7 @@ httpClient.interceptors.request.use(async (config) => {
 	}
 	const context = currentFlowContext();
 	const diagnosticConfig = config as DiagnosticAxiosConfig;
+	diagnosticConfig._sessionRevision = revision;
 	diagnosticConfig._flowRequest = {
 		id:        `request-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
 		startedAt: Date.now(),
@@ -103,6 +112,9 @@ function processQueue(error: unknown, token: string | null): void {
 
 httpClient.interceptors.response.use(
 	(response) => {
+		if ((response.config as DiagnosticAxiosConfig)._sessionRevision !== store.getState().auth.sessionRevision) {
+			return Promise.reject(new ApiError('La sesión cambió. Actualiza para continuar.', 401, 'SESSION_CHANGED'));
+		}
 		const context = (response.config as DiagnosticAxiosConfig)._flowRequest;
 		const current = currentFlowContext();
 		recordFlowEvent({
@@ -123,6 +135,10 @@ httpClient.interceptors.response.use(
 		return response;
 	},
 	async (error) => {
+		if (error instanceof ApiError) return Promise.reject(error);
+		if (error.config && (error.config as DiagnosticAxiosConfig)._sessionRevision !== store.getState().auth.sessionRevision) {
+			return Promise.reject(new ApiError('La sesión cambió. Actualiza para continuar.', 401, 'SESSION_CHANGED'));
+		}
 		const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
 		const context = (error.config as DiagnosticAxiosConfig | undefined)?._flowRequest;
 		const current = currentFlowContext();
@@ -153,9 +169,11 @@ httpClient.interceptors.response.use(
 			return Promise.reject(mockError);
 		}
 
-		if (error.response?.status === 401 && !originalRequest._retry) {
+		if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !originalRequest.url?.startsWith('/auth/') && store.getState().auth.isAuthenticated) {
+			const sessionAtStart = store.getState().auth.token;
 			// ── Queue concurrent requests while a refresh is in flight ──────────
 			if (isRefreshing) {
+				originalRequest._retry = true;
 				return new Promise<string>((resolve, reject) => {
 					failedQueue.push({ resolve, reject });
 				}).then((newToken) => {
@@ -175,7 +193,7 @@ httpClient.interceptors.response.use(
 				if (!refreshToken) throw new Error('no refresh token');
 
 				// Use raw axios to avoid triggering this interceptor again
-				const res = await axios.post(
+				const res = identityProvider ? { data: { data: await identityProvider.refresh(refreshToken) } } : await axios.post(
 					`${BASE_URL_API}/auth/refresh`,
 					{ refreshToken },
 					{ timeout: REQUEST_TIMEOUT },
@@ -185,6 +203,7 @@ httpClient.interceptors.response.use(
 					accessToken: string;
 					refreshToken: string;
 				};
+				if (store.getState().auth.token !== sessionAtStart) throw new ApiError('La sesión cambió. Vuelve a intentar.', 401, 'SESSION_CHANGED');
 
 				await setData(STORAGE_KEYS.userToken, accessToken);
 				await setData(STORAGE_KEYS.userRefreshToken, newRefresh);
@@ -205,7 +224,7 @@ httpClient.interceptors.response.use(
 				return httpClient(originalRequest);
 			} catch (refreshError) {
 				processQueue(refreshError, null);
-				await purgeSession();
+				if (store.getState().auth.token === sessionAtStart) await purgeSession();
 				return Promise.reject(refreshError);
 			} finally {
 				isRefreshing = false;
@@ -222,8 +241,7 @@ httpClient.interceptors.response.use(
 			error.message ??
 			'Ocurrió un error inesperado.';
 
-		const normalized = new Error(message) as Error & { status?: number };
-		if (error.response?.status) normalized.status = error.response.status;
+		const normalized = new ApiError(message, error.response?.status, error.response?.data?.error, error.response?.data?.details, error.response?.data?.requestId);
 		return Promise.reject(normalized);
 	},
 );

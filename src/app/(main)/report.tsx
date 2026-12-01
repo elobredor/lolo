@@ -32,12 +32,16 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { z } from 'zod';
+import MapView, { Marker } from 'react-native-maps';
+import { BARRANQUILLA_DEFAULT } from '@/hooks/useLocation';
 
 import { LoloMark } from '@/brand/LoloMark';
 import { Icon } from '@/components/ui/Icon';
 import { SignalBeam } from '@/components/ui/SignalBeam';
 import { createReportFlowId } from '@/diagnostics/flowLogger';
 import { usePhotoAnalysis } from '@/hooks/usePhotoAnalysis';
+import { PendingOperation } from '@/services/api/operation';
+import { AI_ENABLED } from '@/services/constants';
 import { casesApi } from '@/services/api/cases';
 import { useAppDispatch } from '@/store/hooks';
 import { upsertCase } from '@/store/slices/casesSlice';
@@ -72,10 +76,10 @@ const schema = z.object({
 			message: 'Mínimo 10 caracteres',
 		}),
 	tags:     z.array(z.string()).max(5).optional(),
-	lat:      z.string(),
-	lng:      z.string(),
+	lat: z.string().refine(v => v.trim() !== '' && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 90, 'Confirma la latitud.'),
+	lng: z.string().refine(v => v.trim() !== '' && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= 180, 'Confirma la longitud.'),
 	address:  z.string(),
-	photoUri: z.string(),
+	photoUri: z.string().min(1, 'Agrega una foto del animal.'),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -149,6 +153,9 @@ export default function ReportScreen() {
 		lat:      string;
 		lng:      string;
 		address:  string;
+		locationSource?: string;
+		capturedAt?: string;
+		accuracyM?: string;
 	}>();
 
 	const {
@@ -171,16 +178,23 @@ export default function ReportScreen() {
 		},
 	});
 
-	const { field: nameField    } = useController({ name: 'name',        control });
+	const { field: latField } = useController({ name: 'lat', control });
+  const { field: lngField } = useController({ name: 'lng', control });
+  const { field: addressField } = useController({ name: 'address', control });
+  const [locationSource, setLocationSource] = useState<'device' | 'manual_pin'>(params.locationSource === 'device' ? 'device' : 'manual_pin');
+  const [addressSource, setAddressSource] = useState<'user' | 'reverse_geocoded'>('reverse_geocoded');
+  const [locationCapturedAt, setLocationCapturedAt] = useState(params.capturedAt || new Date().toISOString());
+  const { field: nameField    } = useController({ name: 'name',        control });
 	const { field: urgencyField } = useController({ name: 'urgency',     control });
 	const { field: speciesField } = useController({ name: 'species',     control });
 	const { field: descField    } = useController({ name: 'description', control });
-	const { field: tagsField    } = useController({ name: 'tags',        control });
 
 	// Protege descripción y título de sobreescritura si el usuario ya editó
 	const userEditedDesc = useRef(false);
 	const userEditedName = useRef(false);
 
+	const pendingOperation = useRef(new PendingOperation());
+	const submitLock = useRef(false);
 	const [submitError, setSubmitError]     = useState<string | null>(null);
 	const [beamActive, setBeamActive]       = useState(false);
 	const [justPublished, setJustPublished] = useState(false);
@@ -219,6 +233,7 @@ export default function ReportScreen() {
 
 	// Disparar análisis al montar
 	useEffect(() => {
+		if (!AI_ENABLED) return;
 		if (!photoUri) {
 			dispatch(reportInteractionRecorded({ name: 'photo_analysis_skipped_no_photo' }));
 			return;
@@ -285,29 +300,9 @@ export default function ReportScreen() {
 		}));
 	}, [analysisError, analysisStatus, dispatch]);
 
-	function toggleTag(tag: string) {
-		const current = tagsField.value ?? [];
-		let next = current;
-		if (current.includes(tag)) {
-			next = current.filter((t) => t !== tag);
-		} else if (current.length < 5) {
-			next = [...current, tag];
-		} else {
-			dispatch(reportInteractionRecorded({
-				name:    'report_tag_limit_reached',
-				details: { tag, current },
-			}));
-			return;
-		}
-		tagsField.onChange(next);
-		dispatch(reportDraftPatched({ tags: next }));
-		dispatch(reportInteractionRecorded({
-			name:    'report_tags_changed',
-			details: { tag, active: next.includes(tag), before: current, after: next },
-		}));
-	}
-
 	async function onSubmit(values: FormValues) {
+		if (submitLock.current) return;
+		submitLock.current = true;
 		setSubmitError(null);
 		setBeamActive(true);
 		dispatch(reportDraftPatched({
@@ -342,11 +337,16 @@ export default function ReportScreen() {
 					species:     values.species,
 					lat:         parseFloat(values.lat),
 					lng:         parseFloat(values.lng),
-					address:     values.address,
-					tags:        values.tags ?? [],
+					address: values.address,
+          locationSource, capturedAt: locationCapturedAt,
+          accuracyM: locationSource === 'device' && params.accuracyM ? Number(params.accuracyM) : null,
+          addressSource,
+          tags:        values.tags ?? [],
 				},
 				values.photoUri,
+				pendingOperation.current.key({ values, locationSource, locationCapturedAt, addressSource, accuracyM: params.accuracyM ?? null }),
 			);
+			pendingOperation.current.clear();
 			dispatch(upsertCase(created));
 			dispatch(reportCaseCreated(created));
 			dispatch(reportInteractionRecorded({
@@ -358,7 +358,7 @@ export default function ReportScreen() {
 			}));
 			setJustPublished(true);
 			await new Promise((resolve) => setTimeout(resolve, 450));
-			router.replace('/(main)/home');
+			router.replace(`/(main)/case/${created.id}`);
 		} catch (err: unknown) {
 			const msg = err instanceof Error ? err.message : 'Error al publicar el reporte';
 			setSubmitError(msg);
@@ -368,6 +368,7 @@ export default function ReportScreen() {
 				details: { message: msg },
 			}));
 		} finally {
+			submitLock.current = false;
 			setBeamActive(false);
 			setJustPublished(false);
 		}
@@ -390,7 +391,6 @@ export default function ReportScreen() {
 		router.replace('/(main)/camera');
 	}
 
-	const selectedTags = tagsField.value ?? [];
 
 	return (
 		<View style={[styles.root, { paddingBottom: insets.bottom + 88 }]}>
@@ -564,9 +564,16 @@ export default function ReportScreen() {
 				<View style={styles.locationRow}>
 					<Icon name="location" size={15} color={tokens.color.primary} />
 					<Text style={styles.locationText} numberOfLines={2}>
-						{params.address || 'Ubicación detectada por GPS'}
+						{addressField.value || 'Selecciona el lugar del avistamiento en el mapa'}
 					</Text>
 				</View>
+
+        <Text style={styles.locationText}>Toca el mapa para confirmar dónde viste al animal.</Text>
+        <MapView style={{ height: 200, borderRadius: 14 }} initialRegion={{ latitude: latField.value ? Number(latField.value) : BARRANQUILLA_DEFAULT.latitude, longitude: lngField.value ? Number(lngField.value) : BARRANQUILLA_DEFAULT.longitude, latitudeDelta: 0.02, longitudeDelta: 0.02 }}
+          onPress={event => { latField.onChange(String(event.nativeEvent.coordinate.latitude)); lngField.onChange(String(event.nativeEvent.coordinate.longitude)); setLocationSource('manual_pin'); setLocationCapturedAt(new Date().toISOString()); addressField.onChange(''); setAddressSource('user'); }}>
+          {!!latField.value && !!lngField.value && Number.isFinite(Number(latField.value)) && Number.isFinite(Number(lngField.value)) && <Marker coordinate={{ latitude: Number(latField.value), longitude: Number(lngField.value) }} />}
+        </MapView>
+        <TextInput accessibilityLabel="Referencia de ubicación (opcional)" style={styles.textarea} placeholder="Referencia de ubicación (opcional)" value={addressField.value} onChangeText={value => { addressField.onChange(value); setAddressSource('user'); }} />
 
 				{/* 6 · Descripción */}
 				<SectionTitle label="Descripción (opcional)" />
@@ -609,23 +616,6 @@ export default function ReportScreen() {
 				)}
 
 				{/* Chips rápidos */}
-				<View style={styles.chipsRow}>
-					{QUICK_TAGS.map((tag) => {
-						const active = selectedTags.includes(tag);
-						return (
-							<Pressable
-								key={tag}
-								style={[styles.chip, active && styles.chipActive]}
-								onPress={() => toggleTag(tag)}
-							>
-								<Text style={[styles.chipLabel, active && styles.chipLabelActive]}>
-									{tag}
-								</Text>
-							</Pressable>
-						);
-					})}
-				</View>
-
 				{/* 7 · Tip card */}
 				<View style={styles.tipCard}>
 					<Icon name="bolt" size={16} color="#92400E" />

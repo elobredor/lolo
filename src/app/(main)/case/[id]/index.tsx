@@ -11,6 +11,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import {
 	Animated,
+	Alert,
 	Linking,
 	Pressable,
 	ScrollView,
@@ -28,6 +29,8 @@ import { useCaseDetail } from '@/features/case/useCaseDetail';
 import { useLocation } from '@/hooks/useLocation';
 import { formatDistance, haversineMeters } from '@/utils/geo';
 import { socketClient } from '@/realtime/socketClient';
+import { PendingOperation } from '@/services/api/operation';
+import { CasePosts } from '@/features/posts/CasePosts';
 import { api } from '@/services/api';
 import { useAppSelector } from '@/store/hooks';
 import { tokens } from '@/theme/tokens';
@@ -132,20 +135,31 @@ export default function CaseDetailScreen() {
 	const insets = useSafeAreaInsets();
 	const userData = useAppSelector((s) => s.auth.userData);
 	const { caseItem, loading, error, refresh } = useCaseDetail(id);
-	const { coords: userCoords, accuracy: userAccuracy } = useLocation();
+	const {
+		coords:            userCoords,
+		accuracy:          userAccuracy,
+		permissionGranted: locationPermissionGranted,
+		loading:           locationLoading,
+		hasRealCoords: gpsHasRealCoords,
+	} = useLocation();
 
 	// Distancia calculada localmente; la dirección siempre viene del servidor.
+	// Sin coords reales del GPS, useLocation() cae a un punto fijo de referencia
+	// (BARRANQUILLA_DEFAULT) — no lo mostramos como si fuera una distancia real.
+	const hasRealCoords = gpsHasRealCoords && locationPermissionGranted && !locationLoading;
 	const liveDistance = useMemo(() => {
-		if (!caseItem) return null;
+		if (!caseItem || !hasRealCoords) return null;
 		return formatDistance(
 			haversineMeters(userCoords, { latitude: caseItem.latitude, longitude: caseItem.longitude }),
 		);
-	}, [userCoords, caseItem]);
-	const approxLocation = userAccuracy != null && userAccuracy > 50;
+	}, [userCoords, caseItem, hasRealCoords]);
+	const approxLocation = hasRealCoords && userAccuracy != null && userAccuracy > 50;
 	const isAlreadyGoing = Boolean(
 		userData?.id &&
 		caseItem?.coming?.some((c) => String(c.userId) === String(userData.id)),
 	);
+	const goingOperation = useRef(new PendingOperation());
+	const goingLock = useRef(false);
 	const [going, setGoing] = useState(isAlreadyGoing);
 	const [goingLoading, setGoingLoading] = useState(false);
 	const [viewers, setViewers] = useState<number | null>(null);
@@ -153,7 +167,7 @@ export default function CaseDetailScreen() {
 
 	// Abrir la sección cuando llegan eventos (suele estar colapsada por defecto).
 	useEffect(() => {
-		if (caseItem && caseItem.timeline.length > 0) {
+		if ((caseItem?.timeline.length ?? 0) > 0) {
 			setTimelineOpen(true);
 		}
 	}, [id, caseItem?.timeline.length]);
@@ -272,11 +286,11 @@ export default function CaseDetailScreen() {
 	);
 	const showBottomBar = !HIDDEN_BAR_STATUSES.includes(caseItem.status);
 
-	const openCaseChat = () => {
+	const openCaseActions = () => {
 		router.push({
-			pathname: '/(main)/chat',
+			pathname: '/(main)/case/[id]/rescue',
 			params: {
-				caseId:  id,
+				id,
 				lat:     String(caseItem.latitude),
 				lng:     String(caseItem.longitude),
 				address: caseItem.location,
@@ -321,13 +335,13 @@ export default function CaseDetailScreen() {
 				)}
 
 				{isOwnCase && (
-					<Pressable style={styles.ownCaseBanner} onPress={openCaseChat}>
+					<Pressable style={styles.ownCaseBanner} onPress={openCaseActions}>
 						<Icon name="flag" size={16} color={tokens.color.primary} />
 						<View style={styles.ownCaseBannerTextWrap}>
 							<Text style={styles.ownCaseBannerText}>
 								Reportaste este caso · gracias por encender la señal
 							</Text>
-							<Text style={styles.ownCaseChatHint}>Hablar con Lolo IA →</Text>
+							<Text style={styles.ownCaseChatHint}>Ver rescate y cuidado →</Text>
 						</View>
 					</Pressable>
 				)}
@@ -412,8 +426,8 @@ export default function CaseDetailScreen() {
 								<Pressable
 									style={styles.comingChatBtn}
 									onPress={() => router.push({
-										pathname: '/(main)/chat',
-										params: { caseId: id, lat: String(caseItem.latitude), lng: String(caseItem.longitude), address: caseItem.location },
+										pathname: '/(main)/case/[id]/rescue',
+										params: { id, lat: String(caseItem.latitude), lng: String(caseItem.longitude), address: caseItem.location },
 									})}
 								>
 									<Icon name="chat" size={16} color="#fff" />
@@ -577,6 +591,12 @@ export default function CaseDetailScreen() {
 						</Pressable>
 					</LinearGradient>
 				)}
+        <View style={{ padding: 16, gap: 12 }}>
+          <Button label="Rescate y cuidado" onPress={() => router.push(`/(main)/case/${id}/rescue`)} />
+          <Button label="Ver avances" onPress={() => router.push(`/(main)/case/${id}/evolution`)} />
+          {caseItem.capabilities?.includes('publish_post') && <Button label="Crear publicación" onPress={() => router.push({ pathname: '/(main)/post-compose', params: { caseId: id } })} />}
+          <CasePosts caseId={id} />
+        </View>
 			</ScrollView>
 
 			{/* Sección 9 — Sticky bottom bar */}
@@ -589,19 +609,24 @@ export default function CaseDetailScreen() {
 								{ backgroundColor: going ? tokens.color.success : tokens.color.accent },
 								goingLoading && { opacity: 0.7 },
 							]}
-							disabled={goingLoading}
+							disabled={goingLoading || !caseItem.capabilities?.includes('coming') && !going}
 							onPress={async () => {
 								if (going) {
 									router.push(`/(main)/case/${id}/rescue`);
 									return;
 								}
+								if (goingLock.current) return;
+								goingLock.current = true;
 								setGoingLoading(true);
 								try {
-									await api.cases.markComing(id);
+									await api.cases.markComing(id, goingOperation.current.key({ id, action: 'coming' }));
+									goingOperation.current.clear();
+									await refresh();
 									setGoing(true);
-								} catch {
-									setGoing(true);
+								} catch (err) {
+									Alert.alert('No se pudo confirmar', err instanceof Error ? err.message : 'Intenta de nuevo.');
 								} finally {
+									goingLock.current = false;
 									setGoingLoading(false);
 								}
 							}}
@@ -612,18 +637,18 @@ export default function CaseDetailScreen() {
 								color={going ? '#fff' : tokens.color.text}
 							/>
 							<Text style={[styles.goBtnText, going && styles.goBtnTextActive]}>
-								{going ? '¡Vas en camino!' : 'Yo lo rescato'}
+								{going ? 'Ver mi participación' : 'Voy en camino'}
 							</Text>
 						</Pressable>
 					)}
 
 					<Pressable
 						style={isOwnCase ? styles.ownChatBtn : styles.chatBtn}
-						onPress={openCaseChat}
+						onPress={openCaseActions}
 					>
 						<Icon name="chat" size={22} color={tokens.color.primary} />
 						{isOwnCase ? (
-							<Text style={styles.ownChatBtnText}>Hablar con Lolo IA</Text>
+							<Text style={styles.ownChatBtnText}>Rescate y cuidado</Text>
 						) : null}
 					</Pressable>
 				</View>

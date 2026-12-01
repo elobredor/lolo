@@ -14,6 +14,7 @@ export interface UserData {
 }
 
 export interface AuthState {
+	sessionRevision: number;
 	userData: UserData | null;
 	token: string | null;
 	refreshToken: string | null;
@@ -25,6 +26,7 @@ export interface AuthState {
 }
 
 const initialState: AuthState = {
+	sessionRevision: 0,
 	userData: null,
 	token: null,
 	refreshToken: null,
@@ -51,6 +53,7 @@ const authSlice = createSlice({
 			state.error = null;
 		},
 		loginSuccess: (state, action: PayloadAction<LoginSuccessPayload>) => {
+			state.sessionRevision++;
 			state.loading = false;
 			state.error = null;
 			state.userData = action.payload.userData;

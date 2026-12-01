@@ -5,7 +5,7 @@ import {
 	useFonts,
 } from '@expo-google-fonts/nunito';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { router, Stack, useSegments } from 'expo-router';
+import { router, Stack, useSegments, useGlobalSearchParams } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -15,6 +15,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider as ReduxProvider } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
 
+import { useSessionBootstrap } from '@/hooks/auth/useSessionBootstrap';
 import { useAppSelector } from '@/store/hooks';
 import { store, persistor } from '@/store';
 import { ThemeProvider as LoloThemeProvider } from '@/theme/ThemeProvider';
@@ -37,7 +38,9 @@ SplashScreen.preventAutoHideAsync();
  */
 function AuthGuard() {
 	const segments        = useSegments();
+	const { returnTo } = useGlobalSearchParams<{ returnTo?: string }>();
 	const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+	const isMockSession = useAppSelector((s) => s.auth.isMockSession);
 	const bootstrapped    = useAppSelector((s) => s.auth.bootstrapped);
 
 	useEffect(() => {
@@ -53,15 +56,16 @@ function AuthGuard() {
 			router.replace(isAuthenticated ? '/(main)/home' : '/(auth)/login');
 		} else if (!isAuthenticated && inMain) {
 			router.replace('/(auth)/login');
-		} else if (isAuthenticated && inAuth) {
-			router.replace('/(main)/home');
+		} else if (isAuthenticated && !isMockSession && inAuth) {
+			router.replace(returnTo && /^\/posts\/[^/?#]+$/.test(returnTo) ? returnTo as '/(main)/home' : '/(main)/home');
 		}
-	}, [isAuthenticated, bootstrapped, segments]);
+	}, [isAuthenticated, isMockSession, bootstrapped, segments, returnTo]);
 
 	return null;
 }
 
 function RootLayoutInner() {
+	useSessionBootstrap();
 	const colorScheme = useColorScheme();
 	const [fontsLoaded] = useFonts({ Nunito_600SemiBold, Nunito_700Bold, Nunito_900Black });
 

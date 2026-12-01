@@ -17,6 +17,9 @@ export interface CaseComing {
 }
 
 export interface CaseTimelineEvent {
+	id?: string;
+	seq?: number;
+	occurredAt?: string;
 	t:      string;
 	who:    string;
 	action: string;
@@ -44,6 +47,22 @@ export interface CaseFeedComment {
 }
 
 export interface RescueCase {
+  presenceKnown?: boolean;
+  version?: number;
+  updatedAt?: string;
+  createdAt?: string;
+  capabilities?: string[];
+  participants?: import('./mvp').CaseDto['participants'];
+  recentEvents?: import('./mvp').CaseEvent[];
+  mapLocation?: import('./mvp').CaseDto['mapLocation'];
+  careAnchorAt?: string | null;
+  rescuedAt?: string | null;
+  currentCaregiverId?: number | null;
+  closedAt?: string | null;
+  resolution?: string | null;
+  coverMediaId?: string | null;
+  lastEventSeq?: number;
+  following?: boolean;
 	id: string;
 	name: string;
 	species: 'perro' | 'gato' | 'otro';
